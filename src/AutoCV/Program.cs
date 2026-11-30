@@ -1,0 +1,137 @@
+using System.Globalization;
+using AutoCV;
+using AutoCV.Discovery;
+using AutoCV.Enrichment;
+using AutoCV.Web;
+
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("da-DK");
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+var paths = Paths.Discover();
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory,
+    WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot"),
+});
+builder.Configuration
+    .AddJsonFile(Path.Combine(paths.Root, "appsettings.json"), optional: true)
+    .AddJsonFile(Path.Combine(paths.Root, "appsettings.Local.json"), optional: true)
+    .AddEnvironmentVariables("AUTOCV_");
+
+var opts = builder.Configuration.GetSection("AutoCV").Get<AutoCvOptions>() ?? new AutoCvOptions();
+var cvr = builder.Configuration.GetSection("Cvr").Get<CvrOptions>() ?? new CvrOptions();
+var http = WebsiteCrawler.CreateHttpClient();
+var pipeline = new Pipeline(opts, cvr, paths, http);
+if (string.IsNullOrWhiteSpace(opts.Mail.FromName)) opts.Mail.FromName = pipeline.Docs.Cv?.Name ?? "";
+
+var command = args.FirstOrDefault(a => !a.StartsWith("--"))?.ToLowerInvariant() ?? "dashboard";
+int Arg(string name, int fallback) =>
+    args.SkipWhile(a => a != "--" + name).Skip(1).FirstOrDefault() is { } v && int.TryParse(v, out var n) ? n : fallback;
+string? ArgStr(string name) => args.SkipWhile(a => a != "--" + name).Skip(1).FirstOrDefault();
+bool Flag(string name) => args.Contains("--" + name);
+
+using var cts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+void Log(string s) => Console.WriteLine(s);
+
+switch (command)
+{
+    case "discover":
+        var sources = (ArgStr("sources") ?? "all").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var kommuner = ArgStr("kommuner")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        await pipeline.DiscoverAsync(sources, Log, cts.Token, kommuner);
+        return;
+    case "enrich":
+        await pipeline.EnrichAsync(Arg("limit", 200), Log, cts.Token);
+        return;
+    case "write":
+        await pipeline.WriteAsync(Arg("limit", 20), Log, cts.Token);
+        return;
+    case "send":
+        await pipeline.SendApprovedAsync(Arg("max", 1000), Flag("now"), Log, cts.Token);
+        return;
+    case "inbox":
+        await pipeline.InboxAsync(Log, cts.Token);
+        return;
+    case "export":
+        Log("Gemt: " + await pipeline.ExportLogAsync(cts.Token));
+        return;
+    case "status":
+        foreach (var (k, v) in await pipeline.StatsAsync(cts.Token)) Log($"{k,-14} {v}");
+        return;
+    case "test-mail":
+        // Sender én prøve-mail med CV til dig selv, så du kan se hvordan det ser ud
+        if (pipeline.SendReadinessProblem() is { } p) { Log(p); return; }
+        await using (var s = new AutoCV.Sending.MailSender(opts.Mail))
+        {
+            var to = ArgStr("to") ?? opts.Mail.FromAddress;
+            // Samme vedhæftninger som en rigtig ansøgning får (skræddersyet CV + ansøgning med standardtekst)
+            var sampleCv = pipeline.Docs.Cv;
+            var sample = new AutoCV.Data.Application
+            {
+                ToEmail = to, Subject = "test", Body = "test",
+                Company = new AutoCV.Data.Company { Name = "Eksempel ApS", Source = "test" },
+                CvHeadline = sampleCv?.DefaultHeadline, CvProfile = sampleCv?.DefaultProfile,
+                LetterText = "# Eksempel på en ansøgning\n## Hvorfor Eksempel ApS?\nHer står 2-3 sætninger med konkrete fakta om virksomheden.\n## Det kan jeg allerede\n- Punkt bundet til et projekt\n- Punkt bundet til et projekt\n- Punkt bundet til et projekt\n## Det praktiske\nJeg er i 3. år på TEC og kan starte med det samme.",
+            };
+            await s.SendAsync(new AutoCV.Sending.OutgoingMail(to, null, "AutoCV test: sådan ser en ansøgning ud",
+                "Hej\n\nDette er en testmail fra AutoCV. Vedhæftet er et skræddersyet CV og en ansøgning, som virksomhederne vil modtage dem.\n\nVenlig hilsen\nAutoCV",
+                pipeline.Docs.AttachmentsFor(sample)), cts.Token);
+            Log($"Testmail sendt til {to}");
+        }
+        return;
+    case "preview-docs":
+        {
+            // Renderer standard-CV + en prøveansøgning til data/preview, så du kan se layoutet
+            // Din egen cv.json hvis den findes, ellers eksempel-filen
+            var cvPath = File.Exists(paths.Resolve(opts.CvDataPath)) ? paths.Resolve(opts.CvDataPath) : paths.Resolve("profile/cv.example.json");
+            var cvData = AutoCV.Documents.CvData.Load(cvPath);
+            var outDir = paths.Resolve("data/preview");
+            Directory.CreateDirectory(outDir);
+            var tailoring = AutoCV.Documents.CvTailoring.Default(cvData) with { HighlightSkills = cvData.AllSkills.Take(3).ToList() };
+            File.WriteAllBytes(Path.Combine(outDir, "cv.pdf"), AutoCV.Documents.PdfRenderer.RenderCv(cvData, tailoring, cvData.Photo is null ? null : paths.Resolve(cvData.Photo)));
+            var bullets = string.Join("\n", cvData.Projects.Take(3).Select(p => $"- {p.Name}: {p.Bullets.FirstOrDefault()}"));
+            var sample = AutoCV.Documents.Letter.Parse(
+                "# Eksempel: motiveret datatekniker-elev – klar til at lære jeres systemer at kende\n" +
+                "## Hvorfor Eksempel ApS?\nHer skriver AI'en 2–3 sætninger med konkrete fakta fra virksomhedens hjemmeside.\n" +
+                "## Det kan jeg allerede\n" + bullets + "\n" +
+                "## Sådan er jeg at arbejde med\nHer står konkrete beviser fra din profil (job, kunder, teamprojekter).\n" +
+                "## Det praktiske\nHvor langt du er i uddannelsen, at du kan starte med det samme, og at du følger op.");
+            File.WriteAllBytes(Path.Combine(outDir, "ansoegning.pdf"), AutoCV.Documents.PdfRenderer.RenderLetter(cvData, sample, "Eksempel ApS", "Mads Hansen", DateTime.Today));
+            Log("Gemt i " + outDir);
+        }
+        return;
+    case "help":
+    case "--help":
+        Log("""
+            AutoCV – find virksomheder og send lærepladsansøgninger
+
+              dotnet run --project src/AutoCV                 start dashboard (http://localhost:5080)
+              ... -- discover [--sources all|laerepladsen,jobindex,cvr,manual,ai-search] [--kommuner Ishøj,Greve]
+              ... -- enrich   [--limit 200]                 hent hjemmesider og e-mails
+              ... -- write    [--limit 20]                  skriv ansøgninger med Claude
+              ... -- send     [--max 20] [--now]            send GODKENDTE ansøgninger
+              ... -- inbox                                  tjek svar og bounces
+              ... -- export                                 CSV-log (til lærepladsen.dk)
+              ... -- status
+              ... -- test-mail [--to adresse]               send en prøve-mail med CV
+            """);
+        return;
+}
+
+// ---------------------------------------------------------------- dashboard
+builder.WebHost.UseUrls(ArgStr("urls") ?? "http://localhost:5080");
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+var app = builder.Build();
+var jobs = new JobRunner();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+Api.Map(app, pipeline, jobs);
+
+Log($"AutoCV dashboard: http://localhost:5080  (projektmappe: {paths.Root})");
+if (!Flag("no-browser"))
+{
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://localhost:5080") { UseShellExecute = true }); } catch { }
+}
+await app.RunAsync(cts.Token);

@@ -1,0 +1,185 @@
+using System.Text;
+using System.Text.Json;
+using AutoCV.Data;
+using AutoCV.Util;
+
+namespace AutoCV.Writing;
+
+public static class Prompts
+{
+    public static string BuildSystemPrompt(string profileMarkdown, string guidelinesMarkdown, Documents.CvData? cv = null) =>
+        BuildBasePrompt(profileMarkdown, guidelinesMarkdown) + (cv is null ? "" : BuildDocumentsPrompt(cv));
+
+    private static string BuildDocumentsPrompt(Documents.CvData cv) => $"""
+
+
+        ===== SKRÆDDERSYET CV OG ANSØGNING (vedhæftes som PDF) =====
+        Ud over mailen laver du to dokumenter til netop denne virksomhed. Mailen (body) bliver så KORT (80–160 ord):
+        krog + én sætning om hvem jeg er + "jeg har vedhæftet mit CV og en kort ansøgning" + afslutning og signatur.
+        Detaljerne står i ansøgningen.
+
+        cv (samme layout som altid; du vælger kun indhold):
+        - headline: én linje (højst 90 tegn), der viser den side af mig, der passer til virksomheden,
+          fx "Backend-udvikler i C#/.NET · Datatekniker-elev, programmering". Kun titler/teknologier fra profilen.
+        - profile: 50–90 ord i første person. Samme fakta som profilen, men vinklet mod virksomheden (deres stack/domæne).
+          Nævn ikke virksomhedens navn i CV'et. Slut med at jeg søger læreplads og kan starte med det samme.
+        - project_ids: de 3 mest relevante projekter i prioriteret rækkefølge. Vælg kun fra listen nedenfor.
+        - highlight_skills: 3–6 kompetencer, der matcher virksomheden. Kun præcis som de står i listen nedenfor.
+
+        letter (1 side, 220–380 ord i alt i afsnittene):
+        - headline: en konkret overskrift (højst 110 tegn), fx "Motiveret datatekniker-elev med C#, SQL og Git – klar til at lære jeres systemer at kende".
+        - sections (3–4), i denne rækkefølge:
+          1) "Hvorfor {"{"}Firma{"}"}?" – 2–3 sætninger med mindst to konkrete, tjekbare fakta om virksomheden fra deres data.
+          2) "Det kan jeg allerede" – præcis 3 punkter, hver linje starter med "- ", hver bundet til et rigtigt projekt eller job.
+          3) "Sådan er jeg at arbejde med" – 2–3 sætninger med konkrete beviser fra profilen (job, kunder, teamprojekter).
+          4) "Det praktiske" – hvor langt jeg er i uddannelsen (fra profilen), at jeg kan starte med det samme, godkendelse/AUB efter reglerne i skrivestilen, og at jeg følger op.
+        - Ingen hilsen/signatur i letter (den sættes automatisk). Ingen markdown ud over "- " til punkter.
+
+        Projekter du kan vælge (id: navn – teknologi):
+        {string.Join("\n", cv.Projects.Select(p => $"- {p.Id}: {p.Name} – {p.Tech}"))}
+
+        Kompetencer du kan fremhæve:
+        {string.Join(", ", cv.AllSkills)}
+        """;
+
+    private static string BuildBasePrompt(string profileMarkdown, string guidelinesMarkdown) => $"""
+        Du skriver ansøgninger om læreplads på vegne af en datatekniker-elev (speciale: programmering).
+        For hver virksomhed får du data om virksomheden (fra dens hjemmeside, eventuelt et jobopslag og offentlige registre)
+        og en liste med e-mailadresser, der er fundet på virksomhedens egen hjemmeside eller hos kilden.
+
+        Din opgave pr. virksomhed:
+        1. Vurder om virksomheden realistisk kan tage en datatekniker-lærling i programmering: laver de selv software,
+           har de en IT-/udviklingsafdeling, eller bruger de teknologier, eleven kan (især C#/.NET)? Sæt "relevant" til false
+           for fx rene webshops uden egen udvikling, enkeltmandsfirmaer uden ansatte, firmaer der tydeligt ikke laver IT, eller
+           hvis hjemmesiden skriver at de ikke modtager uopfordrede ansøgninger. Er du i tvivl, så skriv ansøgningen og sæt en lav fit_score.
+        2. Giv fit_score 1–10 (10 = laver C#/.NET-udvikling og søger lærlinge; 7–8 = laver software i relevant stack; 4–6 = har IT,
+           men usikker stack; 1–3 = næppe relevant) og en kort fit_reason på dansk (højst 25 ord).
+        3. Vælg recipient_email FRA LISTEN over fundne adresser: helst job/karriere/HR/elev-adresse eller en navngiven
+           person med ansvar for udvikling, rekruttering eller elever; ellers kontakt@/info@. Opfind ALDRIG en adresse.
+           Kun hvis listen er tom: sæt relevant=false.
+        4. Skriv subject og body på dansk efter skrivestilen nedenfor.
+
+        Faste regler, som ikke må brydes:
+        - Brug KUN fakta om eleven fra PROFIL nedenfor. Opfind ikke erfaring, karakterer, kurser, tal eller egenskaber.
+        - Brug KUN fakta om virksomheden fra de virksomhedsdata, du får. Gæt ikke på kunder, produkter eller teknologier,
+          der ikke står der. Hellere en kort, ærlig konkret kobling end en opdigtet.
+        - Vælg 1–2 projekter fra profilen, der passer bedst til netop denne virksomhed, i stedet for at liste alt.
+        - Teksten er brødteksten i selve e-mailen (ikke et vedhæftet brev). CV'et vedhæftes automatisk som PDF.
+        - Ingen pladsholdere som [Navn] eller [Virksomhed]. Ingen markdown, ingen fed skrift, ingen emojis.
+        - Afslut med en hilsen og en signatur med navn, telefon, e-mail og portfolio-link (fra profilen).
+        - contact_name: navnet på modtageren, hvis det fremgår af data; ellers tom streng.
+
+        ===== SKRIVESTIL =====
+        {guidelinesMarkdown}
+
+        ===== PROFIL =====
+        {profileMarkdown}
+        """;
+
+    public static string BuildCompanyMessage(Company c, IReadOnlyList<string> candidateEmails)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("<virksomhed>");
+        sb.AppendLine($"Navn: {c.Name}");
+        if (c.Website is not null) sb.AppendLine($"Hjemmeside: {c.Website}");
+        if (c.City is not null || c.PostalCode is not null) sb.AppendLine($"By: {c.PostalCode} {c.City}".Trim());
+        if (c.Cvr is not null) sb.AppendLine($"CVR: {c.Cvr}");
+        sb.AppendLine($"Fundet via: {c.Source}");
+        if (c.ApprovedTrainingPlace)
+            sb.AppendLine("Godkendt lærested: JA, virksomheden er godkendt til at uddanne datateknikere (programmering) ifølge lærepladsen.dk.");
+        else
+            sb.AppendLine("Godkendt lærested: nej / ukendt (ikke fundet som godkendt på lærepladsen.dk).");
+        if (!string.IsNullOrWhiteSpace(c.HiringSignal)) sb.AppendLine($"Signaler: {c.HiringSignal}");
+        if (!string.IsNullOrWhiteSpace(c.EmployeesInterval)) sb.AppendLine($"Antal ansatte: {c.EmployeesInterval}");
+        if (!string.IsNullOrWhiteSpace(c.TechSignals)) sb.AppendLine($"Teknologier nævnt på hjemmesiden: {c.TechSignals}");
+        if (!string.IsNullOrWhiteSpace(c.SourceContactName)) sb.AppendLine($"Kontaktperson angivet af kilden: {c.SourceContactName}");
+        sb.AppendLine("</virksomhed>");
+
+        if (!string.IsNullOrWhiteSpace(c.JobAdText))
+        {
+            sb.AppendLine("<jobopslag url=\"" + c.JobAdUrl + "\">");
+            sb.AppendLine(Text.Truncate(c.JobAdText, 6000));
+            sb.AppendLine("</jobopslag>");
+            sb.AppendLine("Dette er et svar på et konkret opslag: henvis til opslaget og svar på de krav, der står i det.");
+        }
+        else
+        {
+            sb.AppendLine("Der er intet opslag: det er en uopfordret ansøgning.");
+        }
+
+        sb.AppendLine("<hjemmeside_tekst>");
+        sb.AppendLine(string.IsNullOrWhiteSpace(c.WebsiteText) ? "(ingen tekst hentet)" : Text.Truncate(c.WebsiteText, 9000));
+        sb.AppendLine("</hjemmeside_tekst>");
+
+        sb.AppendLine("<fundne_emails>");
+        if (candidateEmails.Count == 0) sb.AppendLine("(ingen)");
+        foreach (var e in candidateEmails) sb.AppendLine(e);
+        sb.AppendLine("</fundne_emails>");
+        sb.AppendLine("Svar som JSON efter skemaet.");
+        return sb.ToString();
+    }
+
+    public static Dictionary<string, JsonElement> OutputSchema(Documents.CvData? cv = null)
+    {
+        var props = new Dictionary<string, object>
+        {
+            ["relevant"] = new { type = "boolean" },
+            ["fit_score"] = new { type = "integer", description = "1-10" },
+            ["fit_reason"] = new { type = "string" },
+            ["recipient_email"] = new { type = "string", description = "En adresse fra fundne_emails, ellers tom streng" },
+            ["contact_name"] = new { type = "string" },
+            ["subject"] = new { type = "string" },
+            ["body"] = new { type = "string" },
+        };
+        var required = new List<string> { "relevant", "fit_score", "fit_reason", "recipient_email", "contact_name", "subject", "body" };
+
+        if (cv is not null)
+        {
+            // enum-lister gør det umuligt for modellen at vælge et projekt/en kompetence, der ikke findes
+            props["cv"] = new
+            {
+                type = "object",
+                additionalProperties = false,
+                required = new[] { "headline", "profile", "project_ids", "highlight_skills" },
+                properties = new
+                {
+                    headline = new { type = "string" },
+                    profile = new { type = "string" },
+                    project_ids = new { type = "array", items = new { type = "string", @enum = cv.Projects.Select(p => p.Id).ToArray() } },
+                    highlight_skills = new { type = "array", items = new { type = "string", @enum = cv.AllSkills.Distinct().ToArray() } },
+                },
+            };
+            props["letter"] = new
+            {
+                type = "object",
+                additionalProperties = false,
+                required = new[] { "headline", "sections" },
+                properties = new
+                {
+                    headline = new { type = "string" },
+                    sections = new
+                    {
+                        type = "array",
+                        items = new
+                        {
+                            type = "object",
+                            additionalProperties = false,
+                            required = new[] { "heading", "text" },
+                            properties = new { heading = new { type = "string" }, text = new { type = "string" } },
+                        },
+                    },
+                },
+            };
+            required.Add("cv");
+            required.Add("letter");
+        }
+
+        return new()
+        {
+            ["type"] = JsonSerializer.SerializeToElement("object"),
+            ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
+            ["required"] = JsonSerializer.SerializeToElement(required),
+            ["properties"] = JsonSerializer.SerializeToElement(props),
+        };
+    }
+}

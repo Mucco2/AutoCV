@@ -1,0 +1,73 @@
+{
+  "name": "Alex Eksempel",
+  "firstName": "Alex",
+  "lastName": "Eksempel",
+  "defaultHeadline": "Backend-udvikler i C#/.NET · Datatekniker-elev, programmering",
+  "defaultProfile": "Datatekniker-elev med speciale i programmering. Jeg bygger web-API'er i C#/.NET med SQL Server og tests, og jeg kan lide at se det, jeg laver, blive brugt af rigtige mennesker. Jeg arbejder struktureret, tager ansvar og trives i teams. Jeg søger læreplads og kan starte med det samme.",
+  "photo": null,
+  "contact": [
+    "København",
+    "alex.eksempel@example.com",
+    "+45 00 00 00 00",
+    "alex-eksempel.dk",
+    "linkedin.com/in/alex-eksempel",
+    "github.com/alex-eksempel"
+  ],
+  "skills": [
+    { "group": "Backend", "items": ["C#", ".NET", "ASP.NET Core", "EF Core", "REST API'er"] },
+    { "group": "Frontend", "items": ["Angular", "TypeScript", "HTML", "CSS"] },
+    { "group": "Data", "items": ["SQL Server", "PostgreSQL", "Python"] },
+    { "group": "Cloud og DevOps", "items": ["Docker", "Git", "GitHub Actions", "Azure"] },
+    { "group": "Kvalitet", "items": ["xUnit", "SOLID", "clean architecture"] }
+  ],
+  "languages": ["Dansk · modersmål", "Engelsk · flydende"],
+  "certificates": ["Eksempel-certifikat · Udbyder, 2026"],
+  "experience": [
+    {
+      "title": "Fullstack-udvikler, skolepraktik (SKP)",
+      "org": "Erhvervsskolen · By",
+      "period": "2024 – nu",
+      "bullets": [
+        "Bygger fullstack-systemer i teams med C#/.NET, Angular, SQL Server og tests.",
+        "Arbejder agilt med Git, code reviews og dokumentation."
+      ]
+    },
+    {
+      "title": "Fritidsjob",
+      "org": "Butik · By",
+      "period": "2022 – 2024",
+      "bullets": ["Kundeservice og ansvar for lageropgørelse hver måned."]
+    }
+  ],
+  "projects": [
+    {
+      "id": "chatapp", "name": "Chatapp i realtid", "tag": "Holdprojekt",
+      "bullets": ["Chat med kanaler og private beskeder over SignalR.", "JWT-login med roller og rate limiting, leveret som Docker-image."],
+      "tech": "C# · ASP.NET Core · SignalR · Angular · Docker"
+    },
+    {
+      "id": "prisberegner", "name": "Prisberegner", "tag": "Skoleopgave",
+      "bullets": ["Forretningsregler som separate klasser.", "Dækket af xUnit-tests, der låser de officielle priser fast."],
+      "tech": ".NET 8 · Web API · xUnit"
+    },
+    {
+      "id": "cloudapi", "name": "Booking-API i Azure", "tag": "Eget projekt",
+      "bullets": ["REST API med EF Core og Azure SQL.", "CI/CD med GitHub Actions."],
+      "tech": "C# · EF Core · Azure · GitHub Actions"
+    },
+    {
+      "id": "webshop", "name": "Webshop til lokal forretning", "tag": "Fritid",
+      "bullets": ["Hjemmeside og simpel ordrehåndtering for en lokal kunde."],
+      "tech": "HTML · CSS · TypeScript"
+    }
+  ],
+  "education": [
+    {
+      "title": "Datatekniker med speciale i programmering",
+      "org": "Erhvervsskolen · By",
+      "period": "2024 – nu",
+      "bullets": ["Programmering og OOP, databaser, web og REST API'er, test og sikkerhed."]
+    }
+  ],
+  "footer": "Projekter og kode på github.com/alex-eksempel"
+}

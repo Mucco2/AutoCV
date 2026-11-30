@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoCV – lærepladsansøgninger</title>
+<style>
+  :root { --bg:#f5f7f6; --card:#fff; --ink:#15211e; --muted:#5d6b67; --line:#dfe6e3; --brand:#0d7a6c; --brand2:#e6f3f0; --warn:#b4541a; --bad:#b42318; --ok:#16794a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#0b2420; color:#eaf4f1; padding:14px 24px; display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; letter-spacing:.2px; }
+  header .pill { background:#16403a; padding:3px 10px; border-radius:99px; font-size:12px; }
+  nav { display:flex; gap:4px; padding:0 24px; background:#0b2420; flex-wrap:wrap; }
+  nav button { background:none; border:0; color:#9fc3bb; padding:10px 14px; cursor:pointer; font-size:14px; border-bottom:3px solid transparent; }
+  nav button.active { color:#fff; border-color:#3fd1b6; }
+  nav .count { background:#3fd1b6; color:#0b2420; border-radius:99px; padding:0 7px; font-size:11px; margin-left:4px; font-weight:700; }
+  main { padding:20px 24px; max-width:1200px; margin:0 auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .stat .n { font-size:26px; font-weight:700; }
+  .stat .l { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
+  h2 { font-size:16px; margin:22px 0 10px; }
+  .steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
+  .step h3 { margin:0 0 4px; font-size:15px; }
+  .step p { margin:0 0 10px; color:var(--muted); font-size:13px; }
+  button.btn { background:var(--brand); color:#fff; border:0; border-radius:7px; padding:7px 13px; cursor:pointer; font-size:13px; }
+  button.btn:hover { filter:brightness(1.1); }
+  button.btn.ghost { background:var(--brand2); color:var(--brand); }
+  button.btn.bad { background:#fdecea; color:var(--bad); }
+  button.btn:disabled { opacity:.5; cursor:not-allowed; }
+  label.chk { display:inline-flex; gap:5px; align-items:center; margin:0 10px 6px 0; font-size:13px; }
+  input[type=number], input[type=text], input[type=email], select { border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; }
+  pre.log { background:#0b2420; color:#cfe9e2; border-radius:10px; padding:12px; height:260px; overflow:auto; font-size:12px; white-space:pre-wrap; }
+  .app { display:grid; grid-template-columns: 300px 1fr; gap:16px; margin-bottom:14px; }
+  .app .meta h3 { margin:0 0 2px; font-size:16px; }
+  .app .meta .tag { display:inline-block; font-size:11px; padding:1px 8px; border-radius:99px; background:var(--brand2); color:var(--brand); margin:2px 4px 2px 0; }
+  .app .meta .tag.job { background:#fff1e6; color:var(--warn); }
+  .app .meta p { margin:6px 0; color:var(--muted); font-size:12.5px; }
+  .app textarea { width:100%; min-height:300px; border:1px solid var(--line); border-radius:8px; padding:10px; font:13.5px/1.55 system-ui, sans-serif; resize:vertical; }
+  .app .row { display:flex; gap:8px; margin-bottom:8px; align-items:center; }
+  .app .row input, .app .row select { flex:1; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .docs { background:#f3f8f6; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-top:8px; }
+  .docs a.btn { text-decoration:none; display:inline-block; margin:0 4px; }
+  .docs details { margin-top:6px; } .docs details > * { margin-top:6px; }
+  .score { font-weight:700; padding:1px 8px; border-radius:6px; background:#eef6f3; }
+  .score.hi { background:#d9f2e7; color:var(--ok); } .score.lo { background:#fdf0e7; color:var(--warn); }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top; }
+  th { background:#f0f4f2; font-weight:600; }
+  .muted { color:var(--muted); }
+  .warnbox { background:#fff6ec; border:1px solid #f3d3b4; color:#7a3d10; padding:10px 14px; border-radius:8px; margin-bottom:12px; }
+  .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .hidden { display:none; }
+  a { color:var(--brand); }
+  @media (max-width: 800px) { .app { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>AutoCV · lærepladsansøgninger</h1>
+  <span class="pill" id="jobPill">Klar</span>
+  <span class="pill" id="sentPill"></span>
+</header>
+<nav id="tabs">
+  <button data-tab="overview" class="active">Oversigt</button>
+  <button data-tab="review">Review <span class="count" id="cDrafted">0</span></button>
+  <button data-tab="approved">Godkendt <span class="count" id="cApproved">0</span></button>
+  <button data-tab="sent">Sendt</button>
+  <button data-tab="replies">Svar <span class="count" id="cReplied">0</span></button>
+  <button data-tab="followups">Opfølgning <span class="count" id="cFollow">0</span></button>
+  <button data-tab="companies">Virksomheder</button>
+</nav>
+<main>
+  <!-- OVERSIGT -->
+  <section id="overview">
+    <div id="warnings"></div>
+    <div class="grid" id="stats"></div>
+    <h2>Trin</h2>
+    <div class="steps">
+      <div class="card step">
+        <h3>1. Find virksomheder</h3>
+        <p>Godkendte læresteder, jobopslag, CVR og dine egne. AI-søgning koster lidt pr. kommune.</p>
+        <div>
+          <label class="chk"><input type="checkbox" value="laerepladsen" checked> lærepladsen.dk</label>
+          <label class="chk"><input type="checkbox" value="jobindex" checked> Jobindex</label>
+          <label class="chk"><input type="checkbox" value="cvr" checked> CVR</label>
+          <label class="chk"><input type="checkbox" value="manual" checked> Egne (CSV)</label>
+          <label class="chk"><input type="checkbox" value="ai-search"> AI-websøgning</label>
+        </div>
+        <input type="text" id="kommuner" placeholder="AI: kun disse kommuner (fx Ishøj, Greve) – tom = alle" style="width:100%;margin:4px 0 8px">
+        <button class="btn" onclick="discover()">Find</button>
+      </div>
+      <div class="card step">
+        <h3>2. Berig</h3>
+        <p>Henter hjemmesider, finder e-mails og tegn på C#/.NET. Gratis.</p>
+        <input type="number" id="enrichLimit" value="200" min="1" style="width:80px"> virksomheder
+        <button class="btn" onclick="job('enrich', {limit: val('enrichLimit')})">Berig</button>
+      </div>
+      <div class="card step">
+        <h3>3. Skriv ansøgninger</h3>
+        <p>Claude vurderer hver virksomhed og skriver en personlig ansøgning. Ca. 0,3–0,5 kr. pr. stk.</p>
+        <input type="number" id="writeLimit" value="20" min="1" style="width:80px"> ansøgninger
+        <button class="btn" onclick="job('write', {limit: val('writeLimit')})">Skriv</button>
+      </div>
+      <div class="card step">
+        <h3>4. Send godkendte</h3>
+        <p>Sender langsomt med pauser og stopper ved første fejl. Kun hverdage i sendevinduet.</p>
+        <button class="btn" onclick="job('send')">Send nu</button>
+        <button class="btn ghost" onclick="job('inbox')">Tjek svar</button>
+        <a class="btn ghost" href="/api/export" style="text-decoration:none;display:inline-block;padding:7px 13px;border-radius:7px;background:var(--brand2)">Eksportér log</a>
+      </div>
+    </div>
+    <h2>Log <button class="btn bad" style="float:right" onclick="post('/api/jobs/cancel')">Stop job</button></h2>
+    <pre class="log" id="log"></pre>
+  </section>
+
+  <!-- REVIEW -->
+  <section id="review" class="hidden">
+    <div class="toolbar card">
+      <b>Godkend alle med score ≥</b>
+      <input type="number" id="minScore" value="6" min="1" max="10" style="width:60px">
+      <button class="btn" onclick="approveMany()">Godkend</button>
+      <span class="muted">Læs mindst de første 10 grundigt, før du godkender i bunker.</span>
+    </div>
+    <div id="reviewList"></div>
+  </section>
+
+  <section id="approved" class="hidden">
+    <div class="toolbar card"><button class="btn" onclick="job('send')">Send godkendte nu</button><span class="muted" id="approvedInfo"></span></div>
+    <div id="approvedList"></div>
+  </section>
+  <section id="sent" class="hidden"><div id="sentList"></div></section>
+  <section id="replies" class="hidden"><div id="repliesList"></div></section>
+  <section id="followups" class="hidden">
+    <div class="toolbar card">
+      <span>Ingen svar efter en uge? Ring (telefonnummer står ved hver) eller send en kort opfølgning i samme tråd.</span>
+      <button class="btn" onclick="sendFollowups()">Send valgte opfølgninger</button>
+    </div>
+    <div id="followList"></div>
+  </section>
+  <section id="companies" class="hidden">
+    <div class="toolbar card">
+      <select id="compStatus" onchange="loadCompanies()">
+        <option value="">Alle</option><option>New</option><option>Enriched</option><option>NoEmail</option><option>Skipped</option>
+        <option>Drafted</option><option>Approved</option><option>Sent</option><option>Replied</option><option>Bounced</option>
+        <option>Rejected</option><option>DoNotContact</option><option>Error</option>
+      </select>
+      <span class="muted" id="compCount"></span>
+    </div>
+    <div id="compList"></div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => (s ?? '').toString().replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const val = id => +document.getElementById(id).value;
+let tab = 'overview';
+
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('main > section').forEach(s => s.classList.toggle('hidden', s.id !== b.dataset.tab));
+  tab = b.dataset.tab; refreshTab();
+});
+
+async function api(url, opts) { const r = await fetch(url, opts); if (!r.ok) { const t = await r.text(); alert(t || r.statusText); throw new Error(t); } return r.status === 204 ? null : r.json().catch(() => null); }
+const post = (url, body) => api(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : null });
+
+async function job(name, q = {}) {
+  const qs = new URLSearchParams(q).toString();
+  await post(`/api/jobs/${name}${qs ? '?' + qs : ''}`);
+  document.querySelector('[data-tab=overview]').click();
+}
+async function discover() {
+  const sources = [...document.querySelectorAll('.step input[type=checkbox]:checked')].map(x => x.value);
+  const k = $('#kommuner').value.split(',').map(s => s.trim()).filter(Boolean);
+  await post('/api/jobs/discover', { sources, municipalities: k.length ? k : null });
+}
+
+async function refreshStats() {
+  const s = await api('/api/stats');
+  const st = s.stats;
+  $('#jobPill').textContent = s.running ? '⏳ ' + s.job : 'Klar';
+  $('#sentPill').textContent = `Sendt i dag: ${st.SentToday}/${st.DailyLimit}`;
+  $('#cDrafted').textContent = st.Drafted ?? 0; $('#cApproved').textContent = st.Approved ?? 0;
+  $('#cReplied').textContent = st.Replied ?? 0; $('#cFollow').textContent = st.FollowUpsDue ?? 0;
+  const show = [['Total','Virksomheder'],['New','Nye'],['Enriched','Klar til AI'],['NoEmail','Ingen e-mail'],['Drafted','Til review'],['Approved','Godkendt'],['Sent','Sendt'],['Replied','Svar'],['Skipped','Sprunget over']];
+  $('#stats').innerHTML = show.map(([k,l]) => `<div class="card stat"><div class="n">${st[k] ?? 0}</div><div class="l">${l}</div></div>`).join('');
+  const w = [];
+  if (!s.claudeReady) w.push('ANTHROPIC_API_KEY er ikke sat: AI-skrivning og AI-søgning er slået fra (se README).');
+  if (s.mailProblem) w.push('Afsendelse er ikke sat op: ' + esc(s.mailProblem));
+  $('#warnings').innerHTML = w.map(x => `<div class="warnbox">${x}</div>`).join('');
+}
+async function refreshLog() {
+  const lines = await api('/api/log');
+  const el = $('#log'); const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  el.textContent = lines.join('\n'); if (atBottom) el.scrollTop = el.scrollHeight;
+}
+
+function scoreBadge(n) { if (n == null) return ''; return `<span class="score ${n >= 7 ? 'hi' : n <= 4 ? 'lo' : ''}">${n}/10</span>`; }
+function metaHtml(a) {
+  const c = a.company;
+  return `<div class="meta">
+    <h3>${esc(c.name)} ${scoreBadge(c.fitScore)}</h3>
+    ${c.approvedTrainingPlace ? '<span class="tag">Godkendt lærested</span>' : ''}
+    ${c.jobAdUrl ? `<span class="tag job"><a href="${esc(c.jobAdUrl)}" target="_blank">Jobopslag</a></span>` : '<span class="tag">Uopfordret</span>'}
+    <span class="tag">${esc(c.source)}</span>
+    <p>${c.website ? `<a href="${esc(c.website)}" target="_blank">${esc(c.website)}</a><br>` : ''}${esc(c.city ?? '')} ${c.phone ? '· ☎ ' + esc(c.phone) : ''}</p>
+    <p><b>AI:</b> ${esc(c.fitReason ?? '')}</p>
+    ${c.hiringSignal ? `<p><b>Signaler:</b> ${esc(c.hiringSignal)}</p>` : ''}
+    ${c.techSignals ? `<p><b>Hjemmeside nævner:</b> ${esc(c.techSignals)}</p>` : ''}
+  </div>`;
+}
+
+async function loadReview() {
+  const list = await api('/api/applications?status=Drafted');
+  $('#reviewList').innerHTML = list.length ? list.map(a => `
+    <div class="card app" id="app${a.id}">
+      ${metaHtml(a)}
+      <div>
+        <div class="row"><span class="muted">Til</span>
+          <select id="to${a.id}">${[...new Set([a.toEmail, ...a.company.emails])].map(e => `<option ${e === a.toEmail ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></div>
+        <div class="row"><span class="muted">Emne</span><input type="text" id="subj${a.id}" value="${esc(a.subject)}"></div>
+        <textarea id="body${a.id}" style="min-height:220px">${esc(a.body)}</textarea>
+        ${a.hasDocs ? `
+        <div class="docs">
+          <b>Vedhæftes:</b>
+          <a class="btn ghost" target="_blank" href="/api/applications/${a.id}/cv.pdf">📄 Skræddersyet CV</a>
+          <a class="btn ghost" target="_blank" href="/api/applications/${a.id}/letter.pdf">📄 Ansøgning</a>
+          <details>
+            <summary class="muted">Ret CV og ansøgning</summary>
+            <div class="row"><span class="muted">CV-overskrift</span><input type="text" id="cvh${a.id}" value="${esc(a.cvHeadline)}"></div>
+            <div class="row"><span class="muted">Projekter</span><input type="text" id="cvp${a.id}" value="${esc(a.cvProjectIds)}" title="${esc(cvProjectsHint)}"></div>
+            <span class="muted" style="font-size:12px">Mulige projekter: ${esc(cvProjectsHint)}</span>
+            <textarea id="cvprof${a.id}" style="min-height:110px">${esc(a.cvProfile)}</textarea>
+            <span class="muted" style="font-size:12px">Ansøgning: "# Overskrift", "## Afsnit", linjer med "- " bliver punkter</span>
+            <textarea id="letter${a.id}" style="min-height:300px">${esc(a.letterText)}</textarea>
+            <button class="btn ghost" onclick="save(${a.id}).then(() => alert('Gemt – åbn PDF igen for at se ændringen'))">Gem dokumenter</button>
+          </details>
+        </div>` : '<p class="muted">Vedhæfter det faste CV (ingen skræddersyede dokumenter).</p>'}
+        <div class="actions">
+          <button class="btn" onclick="act(${a.id},'approve',true)">✓ Godkend</button>
+          <button class="btn ghost" onclick="save(${a.id})">Gem ændringer</button>
+          <button class="btn ghost" onclick="act(${a.id},'rewrite')">Skriv om (AI)</button>
+          <button class="btn bad" onclick="act(${a.id},'reject')">Afvis</button>
+          <button class="btn bad" onclick="act(${a.id},'donotcontact')">Aldrig kontakt</button>
+          <span class="muted">${a.body.split(/\s+/).length} ord</span>
+        </div>
+      </div>
+    </div>`).join('') : '<div class="card muted">Ingen udkast. Kør "Skriv ansøgninger" på Oversigt.</div>';
+}
+async function save(id) {
+  const v = sel => document.querySelector(sel)?.value;
+  await api(`/api/applications/${id}`, { method:'PUT', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ toEmail: v('#to'+id), subject: v('#subj'+id), body: v('#body'+id),
+      cvHeadline: v('#cvh'+id), cvProjectIds: v('#cvp'+id), cvProfile: v('#cvprof'+id), letterText: v('#letter'+id) }) });
+}
+let cvProjectsHint = '';
+api('/api/cvdata').then(d => cvProjectsHint = d.projects.map(p => p.id).join(', '));
+async function act(id, action, saveFirst) {
+  if (saveFirst) await save(id);
+  await post(`/api/applications/${id}/${action}`);
+  document.getElementById('app' + id)?.remove(); refreshStats();
+}
+async function approveMany() {
+  const r = await post('/api/approve-many', { minFitScore: val('minScore') });
+  alert(`${r.approved} godkendt`); loadReview(); refreshStats();
+}
+
+function simpleList(list, extra) {
+  return list.length ? `<table><tr><th>Virksomhed</th><th>Til</th><th>Emne</th><th>Status</th><th></th></tr>${list.map(a => `
+    <tr><td><b>${esc(a.company.name)}</b><br><span class="muted">${esc(a.company.city ?? '')} ${a.company.phone ? '☎ ' + esc(a.company.phone) : ''}</span></td>
+    <td>${esc(a.toEmail)}</td><td>${esc(a.subject)}${a.replySnippet ? `<br><i class="muted">"${esc(a.replySnippet)}"</i>` : ''}${a.error ? `<br><span style="color:var(--bad)">${esc(a.error)}</span>` : ''}</td>
+    <td>${esc(a.company.status)}${a.sentAt ? '<br><span class="muted">' + new Date(a.sentAt).toLocaleString('da-DK') + '</span>' : ''}${a.testSends ? `<br><span class="muted">${a.testSends} test</span>` : ''}</td>
+    <td>${extra ? extra(a) : ''}</td></tr>`).join('')}</table>` : '<div class="card muted">Tom.</div>';
+}
+async function loadApproved() {
+  const list = await api('/api/applications?status=Approved');
+  $('#approvedInfo').textContent = `${list.length} i køen`;
+  $('#approvedList').innerHTML = simpleList(list, a => `<button class="btn ghost" onclick="post('/api/applications/${a.id}/unapprove').then(loadApproved)">Fortryd</button>`);
+}
+async function loadSent() { $('#sentList').innerHTML = simpleList([...(await api('/api/applications?status=Sent')), ...(await api('/api/applications?status=Bounced'))]); }
+async function loadReplies() { $('#repliesList').innerHTML = simpleList(await api('/api/replies'), a => `<button class="btn bad" onclick="post('/api/applications/${a.id}/donotcontact').then(loadReplies)">Nej tak → aldrig igen</button>`); }
+async function loadFollowups() {
+  const list = await api('/api/followups');
+  $('#followList').innerHTML = simpleList(list, a => `<label class="chk"><input type="checkbox" class="fu" value="${a.id}" checked> send</label><details><summary class="muted">tekst</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(a.followUpPreview)}</pre></details>`);
+}
+async function sendFollowups() {
+  const ids = [...document.querySelectorAll('.fu:checked')].map(x => +x.value);
+  if (!ids.length) return alert('Vælg mindst én');
+  await post('/api/jobs/followups', { ids }); document.querySelector('[data-tab=overview]').click();
+}
+async function loadCompanies() {
+  const s = $('#compStatus').value;
+  const list = await api('/api/companies' + (s ? '?status=' + s : ''));
+  $('#compCount').textContent = `${list.length} vist`;
+  $('#compList').innerHTML = `<table><tr><th>Virksomhed</th><th>Kilde</th><th>E-mails</th><th>Status</th><th></th></tr>${list.map(c => `
+    <tr><td><b>${esc(c.name)}</b> ${c.approvedTrainingPlace ? '<span class="score hi">godkendt</span>' : ''}<br>
+      <span class="muted">${c.website ? `<a href="${esc(c.website)}" target="_blank">${esc(c.website)}</a>` : 'ingen hjemmeside'} · ${esc(c.city ?? '')}</span>
+      ${c.fitReason ? `<br><span class="muted">${scoreBadge(c.fitScore)} ${esc(c.fitReason)}</span>` : ''}</td>
+    <td>${esc(c.source)}</td><td>${c.emails.map(esc).join('<br>')}</td>
+    <td>${esc(c.status)}<br><span class="muted">${esc(c.statusNote ?? '')}</span></td>
+    <td><button class="btn ghost" onclick="post('/api/companies/${c.id}/requeue').then(loadCompanies)">Kør igen</button></td></tr>`).join('')}</table>`;
+}
+
+function refreshTab() {
+  ({ review: loadReview, approved: loadApproved, sent: loadSent, replies: loadReplies, followups: loadFollowups, companies: loadCompanies }[tab] ?? (() => {}))();
+}
+refreshStats(); refreshLog();
+setInterval(() => { refreshStats(); if (tab === 'overview') refreshLog(); }, 2500);
+</script>
+</body>
+</html>

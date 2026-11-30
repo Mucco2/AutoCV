@@ -1,0 +1,20 @@
+bin/
+obj/
+.vs/
+*.user
+/data/
+/research_notes/
+*.db
+*.db-shm
+*.db-wal
+
+# Hemmeligheder (API-nøgler, Gmail App Password, CVR-login)
+appsettings.Local.json
+
+# Personlige filer bliver på din egen computer – repoet har eksempel-filer (*.example.*)
+/*.pdf
+profile/profile.md
+profile/cv.json
+profile/guidelines.md
+profile/photo*.png
+profile/*.jpg

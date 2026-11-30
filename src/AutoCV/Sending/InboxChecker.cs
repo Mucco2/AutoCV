@@ -1,0 +1,118 @@
+using System.Text.RegularExpressions;
+using AutoCV.Data;
+using AutoCV.Util;
+using MailKit;
+using MailKit.Net.Imap;
+using MailKit.Search;
+using MailKit.Security;
+using Microsoft.EntityFrameworkCore;
+using MimeKit;
+
+namespace AutoCV.Sending;
+
+public sealed record InboxReport(int Replies, int Bounces, int AutoReplies, List<string> Lines);
+
+/// <summary>
+/// Læser indbakken over IMAP og matcher svar til sendte ansøgninger via In-Reply-To/References
+/// eller afsenderens domæne. Bounces (mailer-daemon) markeres, så vi ikke prøver igen.
+/// </summary>
+public sealed partial class InboxChecker(MailOptions opts)
+{
+    [GeneratedRegex(@"(fraværende|out of office|autosvar|automatisk svar|auto-?reply|ferie|vacation|er ikke på kontoret)", RegexOptions.IgnoreCase)]
+    private static partial Regex AutoReplyRx();
+
+    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")]
+    private static partial Regex EmailRx();
+
+    public async Task<InboxReport> CheckAsync(AppDb db, int daysBack = 30, CancellationToken ct = default)
+    {
+        var sent = await db.Applications.Include(a => a.Company)
+            .Where(a => a.SentAt != null && a.MessageId != null)
+            .ToListAsync(ct);
+        var byMessageId = sent.ToDictionary(a => a.MessageId!.Trim('<', '>'), a => a, StringComparer.OrdinalIgnoreCase);
+        var byDomain = sent.GroupBy(a => Domains.EmailDomain(a.ToEmail) ?? "").Where(g => g.Key != "")
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.SentAt).First());
+
+        int replies = 0, bounces = 0, autos = 0;
+        var lines = new List<string>();
+
+        using var imap = new ImapClient();
+        await imap.ConnectAsync(opts.ImapHost, opts.ImapPort, SecureSocketOptions.SslOnConnect, ct);
+        await imap.AuthenticateAsync(opts.FromAddress, opts.AppPassword.Replace(" ", ""), ct);
+        var inbox = imap.Inbox;
+        await inbox.OpenAsync(FolderAccess.ReadOnly, ct);
+
+        var uids = await inbox.SearchAsync(SearchQuery.DeliveredAfter(DateTime.Today.AddDays(-daysBack)), ct);
+        foreach (var uid in uids)
+        {
+            var msg = await inbox.GetMessageAsync(uid, ct);
+            var from = msg.From.Mailboxes.FirstOrDefault()?.Address?.ToLowerInvariant() ?? "";
+            var text = msg.TextBody ?? msg.HtmlBody ?? "";
+
+            // 1) Bounce?
+            if (from.StartsWith("mailer-daemon@") || from.StartsWith("postmaster@") || msg.Subject?.Contains("Delivery Status Notification", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                var app = MatchByHeaders(msg, byMessageId) ?? sent.FirstOrDefault(a => text.Contains(a.ToEmail, StringComparison.OrdinalIgnoreCase));
+                if (app is not null && app.Company.Status != CompanyStatus.Bounced)
+                {
+                    app.Company.Status = CompanyStatus.Bounced;
+                    app.Error = "Bounce: " + Text.Truncate(Text.Squash(text), 300);
+                    bounces++;
+                    lines.Add($"BOUNCE  {app.Company.Name} <{app.ToEmail}>");
+                }
+                continue;
+            }
+
+            // 2) Svar på en ansøgning?
+            var match = MatchByHeaders(msg, byMessageId);
+            if (match is null && Domains.EmailDomain(from) is { } d && byDomain.TryGetValue(d, out var byD) && msg.Date.UtcDateTime > byD.SentAt)
+                match = byD;
+            if (match is null) continue;
+            if (match.RepliedAt is not null && match.RepliedAt >= msg.Date.UtcDateTime) continue;
+
+            bool isAuto = AutoReplyRx().IsMatch(msg.Subject ?? "") || msg.Headers.Contains("Auto-Submitted") && msg.Headers["Auto-Submitted"] != "no";
+            if (isAuto)
+            {
+                autos++;
+                lines.Add($"AUTOSVAR {match.Company.Name}: {msg.Subject}");
+                continue;
+            }
+
+            match.RepliedAt = msg.Date.UtcDateTime;
+            match.ReplySnippet = Text.Truncate(Text.Squash(StripQuoted(text)), 500);
+            match.Company.Status = CompanyStatus.Replied;
+            replies++;
+            lines.Add($"SVAR    {match.Company.Name} ({from}): {Text.Truncate(match.ReplySnippet, 140)}");
+        }
+
+        await imap.DisconnectAsync(true, ct);
+        await db.SaveChangesAsync(ct);
+        return new(replies, bounces, autos, lines);
+    }
+
+    private static Application? MatchByHeaders(MimeMessage msg, Dictionary<string, Application> byMessageId)
+    {
+        if (msg.InReplyTo is { } irt && byMessageId.TryGetValue(irt.Trim('<', '>'), out var a)) return a;
+        foreach (var r in msg.References)
+            if (byMessageId.TryGetValue(r.Trim('<', '>'), out var b)) return b;
+        // Bounces indeholder ofte den oprindelige Message-ID i teksten
+        var body = msg.TextBody ?? "";
+        foreach (var (id, app) in byMessageId)
+            if (body.Contains(id, StringComparison.OrdinalIgnoreCase)) return app;
+        return null;
+    }
+
+    private static string StripQuoted(string text)
+    {
+        var lines = text.Replace("\r", "").Split('\n');
+        var keep = new List<string>();
+        foreach (var l in lines)
+        {
+            if (l.StartsWith(">")) continue;
+            if (Regex.IsMatch(l, @"^(Den|On)\s.+(skrev|wrote):?\s*$")) break;
+            if (l.StartsWith("-----Original") || l.StartsWith("Fra:") || l.StartsWith("From:")) break;
+            keep.Add(l);
+        }
+        return string.Join("\n", keep);
+    }
+}

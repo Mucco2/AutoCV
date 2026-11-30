@@ -100,6 +100,11 @@ public sealed class LaerepladsenSource(HttpClient http) : ILeadSource
         var adresse = Str(item, "adresse")?.Split('\n').FirstOrDefault();
         var email = Str(item, "email")?.Trim().ToLowerInvariant();
 
+        // Opslag (læreplads-stillinger): formatet er udokumenteret, så al tekst i opslaget samles generisk
+        string? adText = null;
+        if (item.TryGetProperty("opslag", out var opslag) && opslag.ValueKind == JsonValueKind.Array && opslag.GetArrayLength() > 0)
+            adText = "Opslag på lærepladsen.dk:\n" + string.Join("\n", opslag.EnumerateArray().SelectMany(Flatten).Distinct().Take(80));
+
         return new Company
         {
             Name = name.Trim(),
@@ -117,8 +122,19 @@ public sealed class LaerepladsenSource(HttpClient http) : ILeadSource
             HiringSignal = signal,
             Source = "laerepladsen",
             SourceUrl = "https://www.laerepladsen.dk",
+            JobAdUrl = adText is null ? null : "https://www.laerepladsen.dk",
+            JobAdText = adText is null ? null : Util.Text.Truncate(adText, 6000),
         };
     }
+
+    /// <summary>Alle tekstværdier i et JSON-objekt (længere end et par tegn), til opslag med ukendt format.</summary>
+    public static IEnumerable<string> Flatten(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.Object => e.EnumerateObject().SelectMany(p => Flatten(p.Value)),
+        JsonValueKind.Array => e.EnumerateArray().SelectMany(Flatten),
+        JsonValueKind.String when e.GetString() is { Length: > 3 } s && !Guid.TryParse(s, out _) => [s.Trim()],
+        _ => [],
+    };
 
     private static string? Str(JsonElement e, string prop) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(prop, out var v)

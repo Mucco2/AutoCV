@@ -278,3 +278,61 @@ public class RegressionTests
     [InlineData("<body>Acme ApS · CVR 12345678</body>", true)]
     public void Guessed_site_must_look_danish(string html, bool ok) => Assert.Equal(ok, WebsiteGuesser.LooksDanish(html));
 }
+
+public class JobAlertTests
+{
+    [Theory]
+    [InlineData("jobalerts-noreply@linkedin.com", "LinkedIn")]
+    [InlineData("jobs@mail.thehub.io", "The Hub")]
+    [InlineData("noreply@jobnet.dk", "Jobnet")]
+    [InlineData("ven@gmail.com", null)]                 // private mails læses aldrig
+    [InlineData("phish@linkedin.com.evil.io", null)]    // ligner, men er ikke linkedin.com
+    [InlineData("hr@notlinkedin.com", null)]
+    public void Only_known_job_sites_are_read(string from, string? site) => Assert.Equal(site, JobAlertEmailSource.SiteFor(from));
+
+    [Fact]
+    public void Html_mail_becomes_text_with_job_links_only()
+    {
+        var html = """
+            <html><body><h2>Elev, datatekniker</h2><p>Acme ApS · København</p>
+            <a href="https://www.linkedin.com/comm/jobs/view/123">Se job</a><a href="https://www.linkedin.com/settings">Indstillinger</a></body></html>
+            """;
+        var text = JobAlertEmailSource.ToText(html, null, new AngleSharp.Html.Parser.HtmlParser());
+        Assert.Contains("Elev, datatekniker", text);
+        Assert.Contains("jobs/view/123", text);
+        Assert.DoesNotContain("settings", text);
+    }
+
+    [Fact]
+    public void Parses_extracted_jobs()
+    {
+        var jobs = JobAlertEmailSource.ParseJobs("""{"jobs":[{"title":"Elev i IT","company":"Acme ApS","location":"Roskilde","url":"u","is_apprenticeship":true},{"title":"C#-udvikler","company":"Beta","location":"Aarhus","url":"","is_apprenticeship":false}]}""");
+        Assert.Equal(2, jobs.Count);
+        Assert.True(jobs[0].IsApprenticeship);
+        Assert.Equal("Beta", jobs[1].Company);
+    }
+
+    [Fact]
+    public void Laerepladsen_posting_becomes_job_ad()
+    {
+        var json = """{"navn":"Acme ApS","region":"Region Hovedstaden","godkendelser":[],"opslag":[{"id":"6f1c0f2e-1111-2222-3333-444455556666","titel":"Elev som datatekniker – programmering","beskrivelse":"Vi søger en elev til vores .NET-team"}]}""";
+        var c = LaerepladsenSource.Map(JsonDocument.Parse(json).RootElement)!;
+        Assert.NotNull(c.JobAdUrl);
+        Assert.Contains("Elev som datatekniker", c.JobAdText);
+        Assert.DoesNotContain("6f1c0f2e", c.JobAdText); // id'er filtreres fra
+    }
+}
+
+public class ItApprenticeshipFilterTests
+{
+    [Theory]
+    [InlineData("Elev som datatekniker med speciale i programmering", true)]
+    [InlineData("IT-elev til vores udviklingsteam", true)]
+    [InlineData("Lærling – softwareudvikler", true)]
+    [InlineData("Bliv salgselev hos Synoptik", false)]
+    [InlineData("Administrativ kontorelev til Letbanen", false)]
+    [InlineData("Bliv IT Supporter elev hos itm8", false)]   // anden uddannelse
+    [InlineData("Finmekanikerlærling til DTU Construct", false)]
+    public void Only_programming_apprenticeships_count_as_job_ads(string title, bool expected) =>
+        Assert.Equal(expected, JobAlertEmailSource.IsItApprenticeship(title));
+}

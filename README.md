@@ -30,7 +30,10 @@ dotnet run --project src/AutoCV -- demo
  FIND                BERIG                 SKRIV (Claude)         DU GODKENDER        SEND             FØLG OP
  lærepladsen.dk  ─▶  hjemmeside, e-mails ─▶ vurderer + skriver  ─▶  i dashboardet  ─▶  Gmail, langsomt ─▶ svar, bounces,
  Jobindex RSS        tegn på C#/.NET        personlig ansøgning     ret, afvis          stop ved fejl      opfølgning, CSV-log
- CVR, AI-søgning
+ GitHub-orgs, CVR
+ jobagent-mails
+ (LinkedIn, The Hub,
+ Jobnet), AI-søgning
  egne (CSV)
 ```
 
@@ -75,7 +78,16 @@ Pris: ca. **0,3–0,5 kr. pr. ansøgning** med Claude Opus 5.5 (300 ansøgninger
 
 `appsettings.Local.json` ligger i `.gitignore` og kommer aldrig på GitHub.
 
-### 3. (Valgfrit) CVR-adgang: flere tusinde IT-firmaer
+### 3. Jobagenter: LinkedIn, The Hub, Jobnet (anbefalet)
+LinkedIn, Jobnet og The Hub må ikke scrapes (vilkår og login), men de sender gerne nye job **på mail**. AutoCV læser **kun** mails fra jobsiderne (linkedin.com, thehub.io, jobnet.dk, jobindex.dk, it-jobbank.dk, graduateland.com, laerepladsen.dk) i din Gmail og trækker arbejdsgiver, by og link ud med Claude. Andre mails bliver aldrig læst.
+- **LinkedIn:** søg fx "datatekniker lærling", "elev programmering" og "C# developer" i Region Hovedstaden → slå **Jobsøgningsalarm** til (dagligt, e-mail).
+- **The Hub:** opret profil på thehub.io → **Job alerts** (Developer, Copenhagen) → e-mail.
+- **Jobnet:** log ind med MitID → **Jobagent** → søgeord "datatekniker", "programmør", "udvikler", område Hovedstaden/Sjælland → e-mail.
+- **Jobindex:** en jobagent for "udvikler" i Storkøbenhavn virker også.
+
+Kun elevopslag til programmering/udvikling besvares som "svar på opslag". Andre elevopslag (fx salgselev) bliver et signal om, at firmaet uddanner elever, og firmaet kan så få en uopfordret IT-ansøgning.
+
+### 4. (Valgfrit) CVR-adgang: flere tusinde IT-firmaer
 Gratis, men Erhvervsstyrelsen skal oprette dig. Send en mail til **cvrselvbetjening@erst.dk**:
 
 > Emne: Ansøgning om adgang til CVR system-til-system (Elasticsearch)
@@ -98,7 +110,7 @@ Kommandolinje (samme funktioner):
 
 | Kommando | Hvad |
 |---|---|
-| `-- discover --sources laerepladsen,jobindex,manual` | find virksomheder (`ai-search` koster tokens, `--kommuner Ishøj,Greve`) |
+| `-- discover --sources laerepladsen,jobindex,github,jobalerts,manual` | find virksomheder (`ai-search` koster tokens, `--kommuner Ishøj,Greve`) |
 | `-- enrich --limit 200` | hent hjemmesider, e-mails og teknologier (gratis) |
 | `-- write --limit 20` | Claude skriver ansøgninger → review-køen |
 | `-- send --max 20` | sender **godkendte** (hverdage 8–16, `--now` for at tvinge) |

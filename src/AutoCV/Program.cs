@@ -159,7 +159,7 @@ switch (command)
             AutoCV – find virksomheder og send lærepladsansøgninger
 
               dotnet run --project src/AutoCV                 start dashboard (http://localhost:5080)
-              ... -- discover [--sources all|laerepladsen,jobindex,github,cvr,manual,ai-search] [--kommuner Ishøj,Greve]
+              ... -- discover [--sources all|laerepladsen,jobindex,github,jobalerts,cvr,manual,ai-search] [--kommuner Ishøj,Greve]
               ... -- enrich   [--limit 200]                 hent hjemmesider og e-mails
               ... -- write    [--limit 20]                  skriv ansøgninger med Claude
               ... -- send     [--max 20] [--now]            send GODKENDTE ansøgninger

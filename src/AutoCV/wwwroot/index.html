@@ -11,6 +11,7 @@
   header { background:#0b2420; color:#eaf4f1; padding:14px 24px; display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
   header h1 { font-size:18px; margin:0; letter-spacing:.2px; }
   header .pill { background:#16403a; padding:3px 10px; border-radius:99px; font-size:12px; }
+  header .pill.test { background:#f0a04b; color:#2b1600; font-weight:600; }
   nav { display:flex; gap:4px; padding:0 24px; background:#0b2420; flex-wrap:wrap; }
   nav button { background:none; border:0; color:#9fc3bb; padding:10px 14px; cursor:pointer; font-size:14px; border-bottom:3px solid transparent; }
   nav button.active { color:#fff; border-color:#3fd1b6; }
@@ -63,6 +64,7 @@
   <h1>AutoCV · lærepladsansøgninger</h1>
   <span class="pill" id="jobPill">Klar</span>
   <span class="pill" id="sentPill"></span>
+  <span class="pill test hidden" id="testPill"></span>
 </header>
 <nav id="tabs">
   <button data-tab="overview" class="active">Oversigt</button>
@@ -110,7 +112,7 @@
       <div class="card step">
         <h3>4. Send godkendte</h3>
         <p>Sender langsomt med pauser og stopper ved første fejl. Kun hverdage i sendevinduet.</p>
-        <button class="btn" onclick="job('send')">Send nu</button>
+        <button class="btn sendbtn" onclick="job('send')">Send nu</button>
         <button class="btn ghost" onclick="job('inbox')">Tjek svar</button>
         <a class="btn ghost" href="/api/export" style="text-decoration:none;display:inline-block;padding:7px 13px;border-radius:7px;background:var(--brand2)">Eksportér log</a>
       </div>
@@ -131,7 +133,9 @@
   </section>
 
   <section id="approved" class="hidden">
-    <div class="toolbar card"><button class="btn" onclick="job('send')">Send godkendte nu</button><span class="muted" id="approvedInfo"></span></div>
+    <div class="toolbar card"><button class="btn sendbtn" onclick="job('send')">Send godkendte nu</button><span class="muted" id="approvedInfo"></span>
+      <button class="btn bad" id="testToggle" style="margin-left:auto" onclick="toggleTest()">…</button></div>
+    <div class="card" id="testInfo" style="margin-bottom:12px"></div>
     <div id="approvedList"></div>
   </section>
   <section id="sent" class="hidden"><div id="sentList"></div></section>
@@ -186,7 +190,14 @@ async function refreshStats() {
   const s = await api('/api/stats');
   const st = s.stats;
   $('#jobPill').textContent = s.running ? '⏳ ' + s.job : 'Klar';
-  $('#sentPill').textContent = `Sendt i dag: ${st.SentToday}/${st.DailyLimit}`;
+  $('#sentPill').textContent = `Sendt i dag: ${st.SentToday}/${st.DailyLimit}` + (s.testMode ? ' (test tæller ikke)' : '');
+  $('#testPill').classList.toggle('hidden', !s.testMode);
+  $('#testPill').textContent = `🧪 TESTTILSTAND: alt går til ${s.testRecipient}`;
+  document.querySelectorAll('.sendbtn').forEach(b => b.textContent = s.testMode ? 'Send test til mig selv' : 'Send godkendte nu');
+  const tb = $('#testToggle'); if (tb) { tb.textContent = s.testMode ? 'Slå testtilstand FRA (send rigtigt)' : 'Slå testtilstand til igen'; tb.dataset.mode = s.testMode ? 'on' : 'off'; tb.classList.toggle('hidden', s.demo); }
+  const ti = $('#testInfo'); if (ti) ti.innerHTML = s.testMode
+    ? `<b>Testtilstand:</b> mails går til <b>${esc(s.testRecipient)}</b>. Ansøgningerne bliver i køen ("1 test"), så de kan sendes rigtigt bagefter.`
+    : `<b>Rigtig afsendelse:</b> godkendte ansøgninger sendes til virksomhederne (hverdage 8–16, 1–4 min mellem hver).`;
   $('#cDrafted').textContent = st.Drafted ?? 0; $('#cApproved').textContent = st.Approved ?? 0;
   $('#cReplied').textContent = st.Replied ?? 0; $('#cFollow').textContent = st.FollowUpsDue ?? 0;
   const show = [['Total','Virksomheder'],['New','Nye'],['Enriched','Klar til AI'],['NoEmail','Ingen e-mail'],['Drafted','Til review'],['Approved','Godkendt'],['Sent','Sendt'],['Replied','Svar'],['Skipped','Sprunget over']];
@@ -279,6 +290,11 @@ function simpleList(list, extra) {
     <td>${esc(a.toEmail)}</td><td>${esc(a.subject)}${a.replySnippet ? `<br><i class="muted">"${esc(a.replySnippet)}"</i>` : ''}${a.error ? `<br><span style="color:var(--bad)">${esc(a.error)}</span>` : ''}</td>
     <td>${esc(a.company.status)}${a.sentAt ? '<br><span class="muted">' + new Date(a.sentAt).toLocaleString('da-DK') + '</span>' : ''}${a.testSends ? `<br><span class="muted">${a.testSends} test</span>` : ''}</td>
     <td>${extra ? extra(a) : ''}</td></tr>`).join('')}</table>` : '<div class="card muted">Tom.</div>';
+}
+async function toggleTest() {
+  const turnOff = $('#testToggle').dataset.mode === 'on';
+  if (turnOff && !confirm('Slå testtilstand fra?\n\nNæste gang du trykker Send, går ansøgningerne til de RIGTIGE virksomheder.')) return;
+  await post(`/api/testmode/${!turnOff}`); refreshStats();
 }
 async function loadApproved() {
   const list = await api('/api/applications?status=Approved');

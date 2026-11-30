@@ -336,3 +336,29 @@ public class ItApprenticeshipFilterTests
     public void Only_programming_apprenticeships_count_as_job_ads(string title, bool expected) =>
         Assert.Equal(expected, JobAlertEmailSource.IsItApprenticeship(title));
 }
+
+public class TestModeToggleTests
+{
+    [Fact]
+    public void Toggling_test_mode_keeps_api_key_and_app_password()
+    {
+        var dir = Directory.CreateTempSubdirectory("autocv-toggle").FullName;
+        var file = Path.Combine(dir, "appsettings.Local.json");
+        File.WriteAllText(file, """{ "AutoCV": { "Claude": { "ApiKey": "sk-ant-hemmelig" }, "Mail": { "FromAddress": "mig@gmail.com", "AppPassword": "abcd efgh", "TestRecipient": "mig@gmail.com" } } }""");
+        var opts = new AutoCvOptions();
+        opts.Mail.FromAddress = "mig@gmail.com"; opts.Mail.TestRecipient = "mig@gmail.com";
+        var pipeline = new AutoCV.Pipeline(opts, new AutoCV.Discovery.CvrOptions(), new AutoCV.Paths(dir), new HttpClient());
+
+        pipeline.SetTestMode(false);
+        Assert.False(pipeline.TestMode);
+        var json = File.ReadAllText(file);
+        Assert.Contains("sk-ant-hemmelig", json);
+        Assert.Contains("abcd efgh", json);
+        Assert.Contains("\"TestRecipient\": \"\"", json);
+
+        pipeline.SetTestMode(true);
+        Assert.True(pipeline.TestMode);
+        Assert.Contains("\"TestRecipient\": \"mig@gmail.com\"", File.ReadAllText(file));
+        Directory.Delete(dir, true);
+    }
+}

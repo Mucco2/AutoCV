@@ -23,6 +23,8 @@ public static class Api
             claudeReady = pipeline.TryCreateClaude() is not null,
             mailProblem = pipeline.SendReadinessProblem(),
             demo = pipeline.DemoMode,
+            testMode = pipeline.TestMode,
+            testRecipient = pipeline.TestRecipient,
         }));
 
         api.MapGet("/log", () => Results.Ok(jobs.Log.TakeLast(300)));
@@ -160,6 +162,13 @@ public static class Api
         api.MapPost("/jobs/inbox", () => Start(jobs, "Tjek indbakke", (log, ct) => pipeline.InboxAsync(log, ct)));
         api.MapPost("/jobs/followups", (IdsDto dto) => Start(jobs, "Send opfølgninger", async (log, ct) => { await pipeline.SendFollowUpsAsync(dto.Ids, log, ct); }));
         api.MapPost("/jobs/cancel", () => { jobs.Cancel(); return Results.Ok(); });
+        api.MapPost("/testmode/{enabled:bool}", (bool enabled) =>
+        {
+            if (pipeline.DemoMode) return Results.BadRequest("Ikke i demo-tilstand");
+            if (jobs.IsRunning) return Results.Conflict(new { error = "Vent til jobbet er færdigt" });
+            pipeline.SetTestMode(enabled);
+            return Results.Ok(new { testMode = pipeline.TestMode });
+        });
 
         api.MapGet("/export", async () =>
         {

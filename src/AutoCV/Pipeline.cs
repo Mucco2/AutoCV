@@ -265,6 +265,25 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
     // ---------------------------------------------------------------- afsendelse
 
+    public bool TestMode => !string.IsNullOrWhiteSpace(opts.Mail.TestRecipient);
+    public string TestRecipient => opts.Mail.TestRecipient;
+
+    /// <summary>Slår testtilstand til/fra med det samme og gemmer det i appsettings.Local.json.</summary>
+    public void SetTestMode(bool enabled)
+    {
+        opts.Mail.TestRecipient = enabled ? opts.Mail.FromAddress : "";
+        var file = paths.Resolve("appsettings.Local.json");
+        var root = File.Exists(file)
+            ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject()
+            : new System.Text.Json.Nodes.JsonObject();
+        var autoCv = root["AutoCV"] as System.Text.Json.Nodes.JsonObject ?? new();
+        root["AutoCV"] = autoCv;
+        var mail = autoCv["Mail"] as System.Text.Json.Nodes.JsonObject ?? new();
+        autoCv["Mail"] = mail;
+        mail["TestRecipient"] = opts.Mail.TestRecipient;
+        File.WriteAllText(file, root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+    }
+
     public string? SendReadinessProblem()
     {
         if (string.IsNullOrWhiteSpace(opts.Mail.FromAddress)) return "Mail:FromAddress mangler i appsettings.Local.json";

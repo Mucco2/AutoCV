@@ -144,3 +144,35 @@ public class SchemaUpgradeTests
         }
     }
 }
+
+public class DemoTests
+{
+    [Fact]
+    public async Task Demo_mode_seeds_fictional_data_and_never_sends_or_calls_ai()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "AutoCV.slnx"))) root = root.Parent!;
+        var db = Path.Combine(Path.GetTempPath(), $"autocv-demo-{Guid.NewGuid():N}.db");
+        try
+        {
+            AutoCV.Demo.Seed(db);
+            var opts = new AutoCvOptions { DatabasePath = db, CvDataPath = AutoCV.Demo.CvDataPath };
+            opts.Mail.FromAddress = "x@example.com"; opts.Mail.AppPassword = "x"; // selv med "rigtige" nøgler…
+            var pipeline = new AutoCV.Pipeline(opts, new AutoCV.Discovery.CvrOptions(), new AutoCV.Paths(root.FullName), new HttpClient()) { DemoMode = true };
+            var log = new List<string>();
+
+            Assert.Equal(0, await pipeline.SendApprovedAsync(100, true, log.Add, default));
+            await pipeline.WriteAsync(10, log.Add, default);
+            Assert.All(log, l => Assert.Contains("Demo-tilstand", l));
+
+            await using var ctx = pipeline.OpenDb();
+            Assert.All(ctx.Companies, c => Assert.EndsWith(".example", c.Domain));
+            Assert.Equal(3, ctx.Applications.Count(a => a.LetterText != null));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Delete(db);
+        }
+    }
+}

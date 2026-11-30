@@ -50,6 +50,7 @@
   th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top; }
   th { background:#f0f4f2; font-weight:600; }
   .muted { color:var(--muted); }
+  .infobox { background:#e8f4f1; border:1px solid #b9ddd4; color:#0b4a40; padding:10px 14px; border-radius:8px; margin-bottom:12px; }
   .warnbox { background:#fff6ec; border:1px solid #f3d3b4; color:#7a3d10; padding:10px 14px; border-radius:8px; margin-bottom:12px; }
   .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
   .hidden { display:none; }
@@ -189,6 +190,7 @@ async function refreshStats() {
   const show = [['Total','Virksomheder'],['New','Nye'],['Enriched','Klar til AI'],['NoEmail','Ingen e-mail'],['Drafted','Til review'],['Approved','Godkendt'],['Sent','Sendt'],['Replied','Svar'],['Skipped','Sprunget over']];
   $('#stats').innerHTML = show.map(([k,l]) => `<div class="card stat"><div class="n">${st[k] ?? 0}</div><div class="l">${l}</div></div>`).join('');
   const w = [];
+  if (s.demo) { $('#warnings').innerHTML = '<div class="infobox"><b>Demo-tilstand:</b> opdigtede virksomheder og eksempel-eleven Alex Eksempel. Intet bliver sendt.</div>'; return; }
   if (!s.claudeReady) w.push('ANTHROPIC_API_KEY er ikke sat: AI-skrivning og AI-søgning er slået fra (se README).');
   if (s.mailProblem) w.push('Afsendelse er ikke sat op: ' + esc(s.mailProblem));
   $('#warnings').innerHTML = w.map(x => `<div class="warnbox">${x}</div>`).join('');
@@ -309,6 +311,8 @@ function refreshTab() {
   ({ review: loadReview, approved: loadApproved, sent: loadSent, replies: loadReplies, followups: loadFollowups, companies: loadCompanies }[tab] ?? (() => {}))();
 }
 refreshStats(); refreshLog();
+// åbn en fane direkte via URL, fx http://localhost:5080/#review
+if (location.hash) document.querySelector(`[data-tab=${location.hash.slice(1)}]`)?.click();
 setInterval(() => { refreshStats(); if (tab === 'overview') refreshLog(); }, 2500);
 </script>
 </body>

@@ -14,6 +14,9 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 {
     public AppDb OpenDb() => AppDb.Create(paths.Resolve(opts.DatabasePath));
 
+    /// <summary>Demo: opdigtede data, intet sendes, ingen AI-kald.</summary>
+    public bool DemoMode { get; set; }
+
     public Documents.DocumentBuilder Docs { get; } = new(opts, paths);
     private Documents.DocumentBuilder docs => Docs;
 
@@ -41,6 +44,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
     public async Task DiscoverAsync(IEnumerable<string> sourceNames, Action<string> log, CancellationToken ct, IEnumerable<string>? aiMunicipalities = null)
     {
+        if (DemoMode) { log("Demo-tilstand: søgning er slået fra (opdigtede data)."); return ; }
         var wanted = sourceNames.Select(s => s.ToLowerInvariant()).ToHashSet();
         var sources = AllSources(aiMunicipalities).Where(s => wanted.Contains("all") ? s.Name != "ai-search" : wanted.Contains(s.Name)).ToList();
         if (wanted.Contains("ai-search") && sources.All(s => s.Name != "ai-search"))
@@ -170,6 +174,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
     public async Task WriteAsync(int limit, Action<string> log, CancellationToken ct)
     {
+        if (DemoMode) { log("Demo-tilstand: AI-skrivning er slået fra (opdigtede data)."); return ; }
         var claude = TryCreateClaude();
         if (claude is null) { log("Mangler ANTHROPIC_API_KEY (se README)."); return; }
 
@@ -265,6 +270,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
     public async Task<int> SendApprovedAsync(int max, bool ignoreWindow, Action<string> log, CancellationToken ct)
     {
+        if (DemoMode) { log("Demo-tilstand: afsendelse er slået fra (opdigtede data)."); return 0; }
         if (SendReadinessProblem() is { } problem) { log("Kan ikke sende: " + problem); return 0; }
         var m = opts.Mail;
         bool testMode = !string.IsNullOrWhiteSpace(m.TestRecipient);
@@ -359,6 +365,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
     public async Task<int> SendFollowUpsAsync(IEnumerable<int> applicationIds, Action<string> log, CancellationToken ct)
     {
+        if (DemoMode) { log("Demo-tilstand: afsendelse er slået fra (opdigtede data)."); return 0; }
         if (SendReadinessProblem() is { } problem) { log("Kan ikke sende: " + problem); return 0; }
         var ids = applicationIds.ToHashSet();
         await using var db = OpenDb();
@@ -392,6 +399,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
     public async Task InboxAsync(Action<string> log, CancellationToken ct)
     {
+        if (DemoMode) { log("Demo-tilstand: indbakke-tjek er slået fra (opdigtede data)."); return ; }
         if (SendReadinessProblem() is { } problem) { log("Kan ikke tjekke indbakke: " + problem); return; }
         await using var db = OpenDb();
         var report = await new InboxChecker(opts.Mail).CheckAsync(db, 45, ct);

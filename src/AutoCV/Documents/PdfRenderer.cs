@@ -22,7 +22,10 @@ public static class PdfRenderer
 
     // ------------------------------------------------------------------ CV
 
-    public static byte[] RenderCv(CvData cv, CvTailoring t, string? photoPath)
+    public static byte[] RenderCv(CvData cv, CvTailoring t, string? photoPath) => CvDocument(cv, t, photoPath).GeneratePdf();
+    public static byte[] RenderCvImage(CvData cv, CvTailoring t, string? photoPath) => Png(CvDocument(cv, t, photoPath));
+
+    private static IDocument CvDocument(CvData cv, CvTailoring t, string? photoPath)
     {
         var projects = t.ProjectIds.Select(id => cv.Projects.FirstOrDefault(p => p.Id == id)).Where(p => p is not null).Cast<CvProject>().ToList();
         if (projects.Count == 0) projects = cv.Projects.Take(3).ToList();
@@ -103,7 +106,7 @@ public static class PdfRenderer
                     col.Item().PaddingTop(8).Text(cv.Footer).FontSize(8).FontColor(Muted);
                 });
             });
-        })).GeneratePdf();
+        }));
     }
 
     private static void SideHeading(ColumnDescriptor col, string text) =>
@@ -135,7 +138,15 @@ public static class PdfRenderer
 
     // ------------------------------------------------------------------ Ansøgning
 
-    public static byte[] RenderLetter(CvData cv, Letter letter, string companyName, string? contactName, DateTime date)
+    public static byte[] RenderLetter(CvData cv, Letter letter, string companyName, string? contactName, DateTime date) =>
+        LetterDocument(cv, letter, companyName, contactName, date).GeneratePdf();
+    public static byte[] RenderLetterImage(CvData cv, Letter letter, string companyName, string? contactName, DateTime date) =>
+        Png(LetterDocument(cv, letter, companyName, contactName, date));
+
+    private static byte[] Png(IDocument doc) =>
+        doc.GenerateImages(new ImageGenerationSettings { ImageFormat = ImageFormat.Png, RasterDpi = 110 }).First();
+
+    private static IDocument LetterDocument(CvData cv, Letter letter, string companyName, string? contactName, DateTime date)
     {
         return Document.Create(doc => doc.Page(page =>
         {
@@ -186,6 +197,6 @@ public static class PdfRenderer
             });
 
             page.Footer().AlignCenter().Text("CV vedhæftet · " + string.Join(" · ", cv.Contact.Where(c => c.Contains('.') && !c.Contains('@') && !c.StartsWith('+')))).FontSize(8).FontColor(Muted);
-        })).GeneratePdf();
+        }));
     }
 }

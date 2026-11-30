@@ -2,6 +2,30 @@
 
 Et C#/.NET 10-værktøj, der finder virksomheder, der kan tage en **datatekniker-lærling (programmering)** i Storkøbenhavn og på Sjælland. Det skriver en personlig ansøgning til hver med Claude og sender dem fra din Gmail, men først når du har godkendt dem.
 
+![Review i dashboardet: AI-vurdering, signaler, skræddersyet mail og vedhæftede PDF'er](docs/images/dashboard-review.png)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/eksempel-cv.png" alt="Skræddersyet CV (eksempel)"></td>
+<td width="50%"><img src="docs/images/eksempel-ansoegning.png" alt="1-sides ansøgning (eksempel)"></td>
+</tr>
+<tr>
+<td align="center"><sub>Skræddersyet CV: overskrift, profil, projekter og fremhævede kompetencer vælges pr. virksomhed</sub></td>
+<td align="center"><sub>1-sides ansøgning med konkrete fakta om virksomheden</sub></td>
+</tr>
+</table>
+
+<sub>Billederne viser demo-data med den opdigtede elev "Alex Eksempel" og opdigtede virksomheder.</sub>
+
+**Prøv det uden opsætning** (opdigtede data, intet bliver sendt):
+```powershell
+dotnet run --project src/AutoCV -- demo
+```
+
+![Oversigt i dashboardet](docs/images/dashboard-oversigt.png)
+
+## Sådan virker det
+
 ```
  FIND                BERIG                 SKRIV (Claude)         DU GODKENDER        SEND             FØLG OP
  lærepladsen.dk  ─▶  hjemmeside, e-mails ─▶ vurderer + skriver  ─▶  i dashboardet  ─▶  Gmail, langsomt ─▶ svar, bounces,
@@ -117,5 +141,7 @@ src/AutoCV/
   Documents/              skræddersyet CV + ansøgning som PDF (QuestPDF)
   Sending/                MailKit SMTP/IMAP (afsendelse, svar, bounces)
   Web/ + wwwroot/         dashboard (minimal API + vanilla JS)
+  Demo.cs                 demo-data og README-billeder (-- demo, -- readme-images)
 tests/AutoCV.Tests/       xUnit (inkl. test mod en falsk Claude-API)
+docs/images/              skærmbilleder og eksempel-PDF’er til README
 ```

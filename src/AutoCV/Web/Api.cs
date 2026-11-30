@@ -22,6 +22,7 @@ public static class Api
             running = jobs.IsRunning,
             claudeReady = Pipeline.TryCreateClaude() is not null,
             mailProblem = pipeline.SendReadinessProblem(),
+            demo = pipeline.DemoMode,
         }));
 
         api.MapGet("/log", () => Results.Ok(jobs.Log.TakeLast(300)));

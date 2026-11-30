@@ -22,10 +22,20 @@ builder.Configuration
 var opts = builder.Configuration.GetSection("AutoCV").Get<AutoCvOptions>() ?? new AutoCvOptions();
 var cvr = builder.Configuration.GetSection("Cvr").Get<CvrOptions>() ?? new CvrOptions();
 var http = WebsiteCrawler.CreateHttpClient();
-var pipeline = new Pipeline(opts, cvr, paths, http);
-if (string.IsNullOrWhiteSpace(opts.Mail.FromName)) opts.Mail.FromName = pipeline.Docs.Cv?.Name ?? "";
-
 var command = args.FirstOrDefault(a => !a.StartsWith("--"))?.ToLowerInvariant() ?? "dashboard";
+
+// Demo: opdigtede virksomheder + eksempel-eleven, så dashboardet kan prøves uden opsætning (sender aldrig noget)
+if (command == "demo")
+{
+    opts.DatabasePath = Demo.DatabasePath;
+    opts.CvDataPath = Demo.CvDataPath;
+    opts.Mail.TestRecipient = "demo@example.invalid";
+    Demo.Seed(paths.Resolve(Demo.DatabasePath));
+    Console.WriteLine("Demo-data oprettet i " + Demo.DatabasePath);
+}
+
+var pipeline = new Pipeline(opts, cvr, paths, http) { DemoMode = command == "demo" };
+if (string.IsNullOrWhiteSpace(opts.Mail.FromName)) opts.Mail.FromName = pipeline.Docs.Cv?.Name ?? "";
 int Arg(string name, int fallback) =>
     args.SkipWhile(a => a != "--" + name).Skip(1).FirstOrDefault() is { } v && int.TryParse(v, out var n) ? n : fallback;
 string? ArgStr(string name) => args.SkipWhile(a => a != "--" + name).Skip(1).FirstOrDefault();
@@ -102,6 +112,10 @@ switch (command)
             Log("Gemt i " + outDir);
         }
         return;
+    case "readme-images":
+        Demo.RenderReadmeImages(paths, paths.Resolve("docs/images"));
+        Log("Gemt i docs/images");
+        return;
     case "help":
     case "--help":
         Log("""
@@ -115,6 +129,8 @@ switch (command)
               ... -- inbox                                  tjek svar og bounces
               ... -- export                                 CSV-log (til lærepladsen.dk)
               ... -- status
+              ... -- demo                                   prøv dashboardet med opdigtede data (sender intet)
+              ... -- preview-docs                           eksempel-CV + ansøgning i data/preview
               ... -- test-mail [--to adresse]               send en prøve-mail med CV
             """);
         return;

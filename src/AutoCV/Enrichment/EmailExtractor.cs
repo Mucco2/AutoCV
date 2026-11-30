@@ -86,6 +86,8 @@ public static partial class EmailExtractor
         ("hr", 90), ("people", 85), ("ansoegning", 95), ("ansogning", 95),
         ("kontakt", 50), ("contact", 50), ("info", 45), ("mail", 40), ("hello", 45), ("hej", 45), ("post", 40), ("office", 35), ("kontor", 35),
         ("salg", 10), ("sales", 10), ("marketing", 10), ("presse", 5), ("press", 5), ("ordre", 5), ("booking", 5),
+        // kundevendte adresser: kun som sidste udvej til en ansøgning
+        ("kundeservice", 15), ("service", 15), ("erhverv", 15), ("csr", 5), ("shop", 5), ("webshop", 5), ("forening", 5), ("bestilling", 5),
     ];
 
     public static int Score(string email, string? companyDomain)

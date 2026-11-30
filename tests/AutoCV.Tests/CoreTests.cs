@@ -362,3 +362,14 @@ public class TestModeToggleTests
         Directory.Delete(dir, true);
     }
 }
+
+public class RecipientRankingTests
+{
+    [Fact]
+    public void Customer_service_addresses_rank_below_info_and_hr()
+    {
+        var ranked = EmailExtractor.Rank(["kundeservice@acme.dk", "erhverv@acme.dk", "info@acme.dk", "hr@acme.dk"], "acme.dk");
+        Assert.Equal(["hr@acme.dk", "info@acme.dk"], ranked.Take(2).ToList());
+        Assert.True(EmailExtractor.Score("kundeservice@acme.dk", "acme.dk") < EmailExtractor.Score("info@acme.dk", "acme.dk"));
+    }
+}

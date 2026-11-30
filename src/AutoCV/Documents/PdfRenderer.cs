@@ -170,7 +170,8 @@ public static class PdfRenderer
                 h.Item().PaddingTop(6).LineHorizontal(1).LineColor(Green);
             });
 
-            page.Content().PaddingTop(16).Column(col =>
+            // ScaleToFit: en fyldig ansøgning skaleres en smule ned i stedet for at gå over på side 2
+            page.Content().PaddingTop(14).ScaleToFit().Column(col =>
             {
                 col.Spacing(4);
                 col.Item().Text($"Til: {companyName}" + (string.IsNullOrWhiteSpace(contactName) ? "" : $", att. {contactName}")).FontColor(Muted).FontSize(9);

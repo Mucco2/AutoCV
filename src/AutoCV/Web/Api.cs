@@ -20,7 +20,7 @@ public static class Api
             stats = await pipeline.StatsAsync(),
             job = jobs.Current,
             running = jobs.IsRunning,
-            claudeReady = Pipeline.TryCreateClaude() is not null,
+            claudeReady = pipeline.TryCreateClaude() is not null,
             mailProblem = pipeline.SendReadinessProblem(),
             demo = pipeline.DemoMode,
         }));

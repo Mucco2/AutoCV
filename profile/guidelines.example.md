@@ -16,9 +16,9 @@
 
 ## Pakken pr. virksomhed
 Hver virksomhed får tre ting, som alle er skræddersyet:
-1. **Mailen**: kort (80–160 ord), med krog, hvem jeg er, "jeg har vedhæftet mit CV og en kort ansøgning" og afslutning.
+1. **Mailen** (150–230 ord): skal kunne stå alene. Krog, hvem jeg er, ét konkret projekt med et tjekbart resultat koblet til deres behov, hvorfor netop dem, "jeg har vedhæftet mit CV og en ansøgning" og afslutning.
 2. **CV (PDF)**: samme layout og fakta som altid. Overskrift, profiltekst, de 3 mest relevante projekter og fremhævede kompetencer vælges efter virksomheden.
-3. **Ansøgning (PDF, 1 side)**: overskrift + "Hvorfor {Firma}?", "Det kan jeg allerede" (3 punkter bundet til projekter), "Sådan er jeg at arbejde med" og "Det praktiske".
+3. **Ansøgning (PDF, 1 fyldig side, 340–480 ord)**: overskrift + "Hvorfor {Firma}?" (mindst 3 fakta), "Det kan jeg allerede" (3–4 punkter: hvad, hvordan og et konkret resultat), "Det vil jeg gerne lære hos jer", "Sådan er jeg at arbejde med" og "Det praktiske". Der skal være kød på, men ingen fyld.
 
 ## Brødtekst (4–5 korte afsnit, ingen overskrifter i mailen)
 1. **Hilsen**: "Hej {Fornavn}" hvis der er et navn, ellers "Hej {Firma}". Du-form. Aldrig "De/Dem", "Hermed fremsendes" eller "Til rette vedkommende".

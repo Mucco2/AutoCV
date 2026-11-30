@@ -29,6 +29,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
             new LaerepladsenSource(http),
             new JobindexRssSource(http),
             new CvrElasticSource(http, cvr),
+            new GitHubOrgSource(http, Environment.GetEnvironmentVariable("GITHUB_TOKEN") is { Length: > 0 } t ? t : opts.GitHubToken),
             new ManualCsvSource(paths.Resolve(opts.ManualLeadsPath)),
         };
         if (TryCreateClaude() is { } claude)
@@ -36,10 +37,13 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         return list;
     }
 
-    public static AnthropicClient? TryCreateClaude()
+    /// <summary>Nøgle fra miljøvariablen ANTHROPIC_API_KEY, ellers fra AutoCV:Claude:ApiKey i appsettings.Local.json.</summary>
+    public AnthropicClient? TryCreateClaude()
     {
+        if (DemoMode) return null;
         var key = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
-        return string.IsNullOrWhiteSpace(key) ? null : new AnthropicClient { ApiKey = key };
+        if (string.IsNullOrWhiteSpace(key)) key = opts.Claude.ApiKey;
+        return string.IsNullOrWhiteSpace(key) ? null : new AnthropicClient { ApiKey = key.Trim() };
     }
 
     public async Task DiscoverAsync(IEnumerable<string> sourceNames, Action<string> log, CancellationToken ct, IEnumerable<string>? aiMunicipalities = null)

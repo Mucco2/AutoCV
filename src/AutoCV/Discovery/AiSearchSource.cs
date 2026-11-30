@@ -17,6 +17,10 @@ public sealed class AiSearchSource(AnthropicClient client, ClaudeOptions claude,
 
     private const string ToolName = "save_companies";
 
+    // Forbrug til prisvisning (Opus 5.5: $4/$20 pr. MTok; websøgning $10 pr. 1000)
+    private long _in, _out, _searches;
+    public double CostUsd => (_in * 4.0 + _out * 20.0) / 1_000_000 + _searches * 0.01;
+
     public async Task<List<Company>> FindAsync(Action<string> log, CancellationToken ct)
     {
         var municipalities = (onlyMunicipalities ?? (opts.Municipalities.Count > 0 ? opts.Municipalities : Municipalities.All)).ToList();
@@ -28,7 +32,7 @@ public sealed class AiSearchSource(AnthropicClient client, ClaudeOptions claude,
                 try
                 {
                     var found = await RunAsync(task, ct);
-                    log($"  {kommune}: {found.Count} virksomheder ({Util.Text.Truncate(task, 60)})");
+                    log($"  {kommune}: {found.Count} virksomheder ({Util.Text.Truncate(task, 60)}) · forbrug indtil nu ${CostUsd:F2}");
                     all.AddRange(found);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -37,7 +41,7 @@ public sealed class AiSearchSource(AnthropicClient client, ClaudeOptions claude,
                 }
             }
         }
-        log($"AI-søgning: {all.Count} fund i alt (dubletter fjernes ved import)");
+        log($"AI-søgning: {all.Count} fund i alt (dubletter fjernes ved import). Pris: ca. ${CostUsd:F2} (≈ {CostUsd * 6.9:F0} kr)");
         return all;
     }
 
@@ -110,6 +114,9 @@ public sealed class AiSearchSource(AnthropicClient client, ClaudeOptions claude,
         for (int turn = 0; turn < 4; turn++)
         {
             BetaMessage resp = await client.Beta.Messages.Create(parameters, ct);
+            _in += resp.Usage.InputTokens + (resp.Usage.CacheCreationInputTokens ?? 0);
+            _out += resp.Usage.OutputTokens;
+            _searches += resp.Usage.ServerToolUse?.WebSearchRequests ?? 0;
             foreach (var block in resp.Content)
             {
                 if (block.TryPickToolUse(out var tu) && tu.Name == ToolName && tu.Input.TryGetValue("companies", out var arr))

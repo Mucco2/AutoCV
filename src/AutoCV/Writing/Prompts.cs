@@ -14,9 +14,11 @@ public static class Prompts
 
 
         ===== SKRÆDDERSYET CV OG ANSØGNING (vedhæftes som PDF) =====
-        Ud over mailen laver du to dokumenter til netop denne virksomhed. Mailen (body) bliver så KORT (80–160 ord):
-        krog + én sætning om hvem jeg er + "jeg har vedhæftet mit CV og en kort ansøgning" + afslutning og signatur.
-        Detaljerne står i ansøgningen.
+        Ud over mailen laver du to dokumenter til netop denne virksomhed.
+        Mailen (body) er 150–230 ord og skal kunne stå alene, hvis de ikke åbner vedhæftningerne:
+        krog med et konkret fakta om virksomheden → hvem jeg er (uddannelse, hvor langt) → ét konkret projekt med et
+        detaljeret, tjekbart resultat (fx antal tests, at noget er i drift, hvad det løser) koblet til deres behov →
+        hvorfor netop dem → "jeg har vedhæftet mit CV og en ansøgning" → forslag om kort snak + opfølgning → signatur.
 
         cv (samme layout som altid; du vælger kun indhold):
         - headline: én linje (højst 90 tegn), der viser den side af mig, der passer til virksomheden,
@@ -26,13 +28,17 @@ public static class Prompts
         - project_ids: de 3 mest relevante projekter i prioriteret rækkefølge. Vælg kun fra listen nedenfor.
         - highlight_skills: 3–6 kompetencer, der matcher virksomheden. Kun præcis som de står i listen nedenfor.
 
-        letter (1 side, 220–380 ord i alt i afsnittene):
+        letter (1 fyldig side, 340–480 ord i alt i afsnittene – der skal være kød på, men ingen fyld):
         - headline: en konkret overskrift (højst 110 tegn), fx "Motiveret datatekniker-elev med C#, SQL og Git – klar til at lære jeres systemer at kende".
-        - sections (3–4), i denne rækkefølge:
-          1) "Hvorfor {"{"}Firma{"}"}?" – 2–3 sætninger med mindst to konkrete, tjekbare fakta om virksomheden fra deres data.
-          2) "Det kan jeg allerede" – præcis 3 punkter, hver linje starter med "- ", hver bundet til et rigtigt projekt eller job.
-          3) "Sådan er jeg at arbejde med" – 2–3 sætninger med konkrete beviser fra profilen (job, kunder, teamprojekter).
-          4) "Det praktiske" – hvor langt jeg er i uddannelsen (fra profilen), at jeg kan starte med det samme, godkendelse/AUB efter reglerne i skrivestilen, og at jeg følger op.
+        - sections (5), i denne rækkefølge:
+          1) "Hvorfor {"{"}Firma{"}"}?" – 3–4 sætninger med mindst tre konkrete, tjekbare fakta om virksomheden fra deres data
+             (produkter, kunder, branche, teknologi, værdier, lærlinge) og hvorfor netop det tiltaler mig.
+          2) "Det kan jeg allerede" – 3–4 punkter, hver linje starter med "- ". Hvert punkt: hvad jeg byggede, hvordan
+             (teknologi og arkitektur) og et konkret resultat eller tal fra profilen, koblet til noget virksomheden laver.
+          3) "Det vil jeg gerne lære hos jer" – 2–3 sætninger om hvad jeg vil udvikle mig i hos netop dem (deres stack/domæne),
+             og hvordan det passer med mit mål fra profilen. Ærligt og elev-agtigt, ikke selvsikkert.
+          4) "Sådan er jeg at arbejde med" – 3–4 sætninger med konkrete beviser fra profilen (job, kunder, teamprojekter, overdragelse).
+          5) "Det praktiske" – hvor langt jeg er i uddannelsen (fra profilen), at jeg kan starte med det samme, godkendelse/AUB efter reglerne i skrivestilen, og at jeg følger op.
         - Ingen hilsen/signatur i letter (den sættes automatisk). Ingen markdown ud over "- " til punkter.
 
         Projekter du kan vælge (id: navn – teknologi):
@@ -108,7 +114,7 @@ public static class Prompts
         }
 
         sb.AppendLine("<hjemmeside_tekst>");
-        sb.AppendLine(string.IsNullOrWhiteSpace(c.WebsiteText) ? "(ingen tekst hentet)" : Text.Truncate(c.WebsiteText, 9000));
+        sb.AppendLine(string.IsNullOrWhiteSpace(c.WebsiteText) ? "(ingen tekst hentet)" : Text.Truncate(c.WebsiteText, 12000));
         sb.AppendLine("</hjemmeside_tekst>");
 
         sb.AppendLine("<fundne_emails>");

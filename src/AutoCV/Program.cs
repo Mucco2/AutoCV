@@ -112,6 +112,43 @@ switch (command)
             Log("Gemt i " + outDir);
         }
         return;
+    case "check":
+        {
+            // Tjekker opsætningen uden at sende noget eller bruge penge
+            var claudeClient = pipeline.TryCreateClaude();
+            if (claudeClient is null) Log("✗ Claude: ingen API-nøgle (AutoCV:Claude:ApiKey i appsettings.Local.json)");
+            else
+            {
+                try
+                {
+                    Log("… tjekker Claude");
+                    var retrieve = claudeClient.Models.Retrieve(opts.Claude.Model);
+                    if (await Task.WhenAny(retrieve, Task.Delay(TimeSpan.FromSeconds(30))) != retrieve) Log("✗ Claude: intet svar efter 30 s");
+                    else Log($"✓ Claude: nøglen virker ({(await retrieve).ID})");
+                }
+                catch (Exception ex) { Log($"✗ Claude: {ex.GetType().Name}: {ex.Message}"); }
+            }
+
+            if (pipeline.SendReadinessProblem() is { } mailProblem) Log("✗ Gmail: " + mailProblem);
+            else
+            {
+                try
+                {
+                    Log("… tjekker Gmail-login");
+                    await using var s = new AutoCV.Sending.MailSender(opts.Mail);
+                    using var mailTimeout = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                    mailTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+                    await s.VerifyAsync(mailTimeout.Token);
+                    Log($"✓ Gmail: login som {opts.Mail.FromAddress} virker (intet sendt)");
+                }
+                catch (Exception ex) { Log($"✗ Gmail: {ex.GetType().Name}: {ex.Message}"); }
+            }
+            Log(string.IsNullOrWhiteSpace(opts.Mail.TestRecipient)
+                ? "⚠ TestRecipient er TOM: godkendte ansøgninger sendes til de RIGTIGE virksomheder"
+                : $"✓ Testtilstand: alle mails går til {opts.Mail.TestRecipient}");
+            Log($"✓ Skræddersyede dokumenter: {(pipeline.Docs.Cv is { } c ? $"til ({c.Name}, {c.Projects.Count} projekter)" : "fra (fast CV vedhæftes)")}");
+        }
+        return;
     case "readme-images":
         Demo.RenderReadmeImages(paths, paths.Resolve("docs/images"));
         Log("Gemt i docs/images");
@@ -122,7 +159,7 @@ switch (command)
             AutoCV – find virksomheder og send lærepladsansøgninger
 
               dotnet run --project src/AutoCV                 start dashboard (http://localhost:5080)
-              ... -- discover [--sources all|laerepladsen,jobindex,cvr,manual,ai-search] [--kommuner Ishøj,Greve]
+              ... -- discover [--sources all|laerepladsen,jobindex,github,cvr,manual,ai-search] [--kommuner Ishøj,Greve]
               ... -- enrich   [--limit 200]                 hent hjemmesider og e-mails
               ... -- write    [--limit 20]                  skriv ansøgninger med Claude
               ... -- send     [--max 20] [--now]            send GODKENDTE ansøgninger

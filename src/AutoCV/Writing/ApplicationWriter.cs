@@ -132,7 +132,7 @@ public sealed class ApplicationWriter
             return $"Claude valgte en e-mail vi ikke har fundet: {r.RecipientEmail}";
         if (r.Subject.Length is < 10 or > 120) return "Emnelinjen har en mærkelig længde";
         var words = Words(r.Body);
-        if (words is < 60 or > 420) return $"Mailteksten har {words} ord (forventet 80-200)";
+        if (words is < 60 or > 420) return $"Mailteksten har {words} ord (forventet 150-230)";
         var placeholder = new System.Text.RegularExpressions.Regex(@"\[(navn|virksomhed|firma|indsæt|name|company)[^\]]*\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (placeholder.IsMatch(r.Body)) return "Mailen indeholder en ikke-udfyldt pladsholder";
 
@@ -150,9 +150,9 @@ public sealed class ApplicationWriter
             if (badSkill is not null) return $"Ukendt kompetence i CV: {badSkill}";
 
             if (r.Letter is null) return "Mangler ansøgning";
-            if (r.Letter.Sections.Count is < 3 or > 5) return "Ansøgningen skal have 3-5 afsnit";
+            if (r.Letter.Sections.Count is < 3 or > 6) return "Ansøgningen skal have 3-6 afsnit";
             var lw = r.Letter.Sections.Sum(s => Words(s.Text));
-            if (lw is < 140 or > 460) return $"Ansøgningen har {lw} ord (forventet 220-380)";
+            if (lw is < 200 or > 560) return $"Ansøgningen har {lw} ord (forventet 340-480)";
             if (r.Letter.Sections.Any(s => placeholder.IsMatch(s.Text)) || placeholder.IsMatch(r.Letter.Headline))
                 return "Ansøgningen indeholder en ikke-udfyldt pladsholder";
         }

@@ -27,6 +27,9 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
     private static readonly string[] HiringQueries =
     [
         "C#", ".NET udvikler", "C# udvikler", "backend udvikler .NET", "ASP.NET", "Blazor", "fullstack .NET", "Azure udvikler", ".NET developer",
+        // bredt: alle der søger udviklere har et udviklingsteam og kan tage en lærling
+        "softwareudvikler", "systemudvikler", "fullstack udvikler", "backend udvikler", "softwareingeniør", "software developer",
+        "webudvikler", "it-udvikler", "devops", "programmør",
     ];
 
     private static readonly string[] Hosts = ["https://www.jobindex.dk", "https://www.it-jobbank.dk"];
@@ -37,6 +40,9 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
     // NB: \b virker ikke omkring "#" og "." – derfor lookarounds
     [GeneratedRegex(@"(?<![A-Za-z0-9])C#(?![A-Za-z0-9])|(?<![A-Za-z0-9])\.NET(?![A-Za-z])|\bdotnet\b|\bBlazor\b", RegexOptions.IgnoreCase)]
     private static partial Regex DotnetRx();
+
+    [GeneratedRegex(@"\b(udvikler|developer|programmør|software\s*engineer|softwareingeniør|systemudvikler|devops)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex DevTitleRx();
 
     [GeneratedRegex(@"(student|studiejob|studentermedhjælper|ph\.?d|praktik i \d)", RegexOptions.IgnoreCase)]
     private static partial Regex NotApprenticeRx();
@@ -76,7 +82,8 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
 
                     bool apprentice = ApprenticeTitleRx().IsMatch(title) && !NotApprenticeRx().IsMatch(title);
                     bool dotnet = DotnetRx().IsMatch(title + " " + snippet);
-                    if (!apprentice && !dotnet) continue;          // fx "Projektingeniør" der matchede løst
+                    bool dev = DevTitleRx().IsMatch(title);
+                    if (!apprentice && !dotnet && !dev) continue;          // fx "Projektingeniør" der matchede løst
                     if (isApprenticeQuery && !apprentice && !dotnet) continue;
 
                     var key = Names.Key(company);
@@ -91,7 +98,7 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
                         c.JobAdUrl = it.Link;
                         c.JobAdText = $"Titel: {title}\nOmråde: {area}\n{snippet}";
                     }
-                    else if (dotnet)
+                    else if (dotnet || dev)
                     {
                         var signal = $"Søger aktuelt: \"{title}\" (opslag på {new Uri(host).Host})";
                         c.HiringSignal = c.HiringSignal is null ? signal : Text.Truncate(c.HiringSignal + "; " + signal, 400);

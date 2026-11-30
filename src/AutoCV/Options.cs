@@ -12,6 +12,8 @@ public sealed class AutoCvOptions
     public bool TailorDocuments { get; set; } = true;
     public string ManualLeadsPath { get; set; } = "data/manual_leads.csv";
     public string ExportDir { get; set; } = "data/export";
+    /// <summary>GitHub-token til GitHub-kilden (eller miljøvariablen GITHUB_TOKEN). Kun læseadgang til offentlige data er nødvendig.</summary>
+    public string GitHubToken { get; set; } = "";
     public ClaudeOptions Claude { get; set; } = new();
     public MailOptions Mail { get; set; } = new();
     public CrawlOptions Crawl { get; set; } = new();
@@ -20,6 +22,8 @@ public sealed class AutoCvOptions
 
 public sealed class ClaudeOptions
 {
+    /// <summary>Claude API-nøgle. Sættes i appsettings.Local.json (aldrig i appsettings.json) eller som miljøvariablen ANTHROPIC_API_KEY.</summary>
+    public string ApiKey { get; set; } = "";
     public string Model { get; set; } = "claude-opus-5-5";
     public string Effort { get; set; } = "medium";
     public int Concurrency { get; set; } = 4;

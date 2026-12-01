@@ -195,71 +195,113 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         log(Docs.Cv is null ? "Skræddersyede dokumenter er slået fra – det faste CV vedhæftes." : "Laver også skræddersyet CV + ansøgning (PDF) til hver virksomhed.");
 
         await using var db = OpenDb();
-        var todo = (await db.Companies.Where(c => c.Status == CompanyStatus.Enriched).ToListAsync(ct))
-            .OrderByDescending(Priority).Take(limit).ToList();
-        log($"Skriver ansøgninger til {todo.Count} virksomheder med {opts.Claude.Model} …");
-
         long inTok = 0, outTok = 0, cacheTok = 0;
         int drafted = 0, skipped = 0, failed = 0;
-        using var gate = new SemaphoreSlim(Math.Max(1, opts.Claude.Concurrency));
-        var dbLock = new SemaphoreSlim(1);
 
-        await Task.WhenAll(todo.Select(async c =>
+        void Apply(Company c, WriteOutcome outcome)
         {
-            await gate.WaitAsync(ct);
-            try
+            inTok += outcome.InputTokens; outTok += outcome.OutputTokens; cacheTok += outcome.CacheReadTokens;
+            if (outcome.Result is null)
             {
-                var candidates = CandidateEmails(c);
-                var outcome = await writer.WriteAsync(c, candidates, ct);
-                await dbLock.WaitAsync(ct);
+                c.Status = CompanyStatus.Error; c.StatusNote = outcome.Error; failed++;
+                log($"  ! {c.Name}: {outcome.Error}");
+            }
+            else if (!outcome.Result.Relevant || outcome.Result.FitScore < opts.Claude.MinFitScore)
+            {
+                c.Status = CompanyStatus.Skipped; c.FitScore = outcome.Result.FitScore; c.FitReason = outcome.Result.FitReason;
+                c.StatusNote = "AI: passer ikke"; skipped++;
+                log($"  – {c.Name} ({outcome.Result.FitScore}/10): {outcome.Result.FitReason}");
+            }
+            else
+            {
+                var r = outcome.Result;
+                c.FitScore = r.FitScore; c.FitReason = r.FitReason; c.Status = CompanyStatus.Drafted;
+                db.Applications.Add(new Application
+                {
+                    CompanyId = c.Id,
+                    ToEmail = r.RecipientEmail,
+                    ContactName = string.IsNullOrWhiteSpace(r.ContactName) ? null : r.ContactName,
+                    Subject = r.Subject,
+                    Body = r.Body,
+                    IsJobAdReply = c.JobAdUrl is not null,
+                    CvHeadline = r.Cv?.Headline,
+                    CvProfile = r.Cv?.Profile,
+                    CvProjectIds = r.Cv is null ? null : string.Join(",", r.Cv.ProjectIds),
+                    CvHighlightSkills = r.Cv is null ? null : string.Join(",", r.Cv.HighlightSkills),
+                    LetterText = r.ToLetter()?.ToText(),
+                    InputTokens = outcome.InputTokens,
+                    OutputTokens = outcome.OutputTokens,
+                });
+                drafted++;
+                log($"  ✓ {c.Name} ({r.FitScore}/10) → {r.RecipientEmail}");
+            }
+        }
+
+        async Task<List<Company>> PickTodoAsync() =>
+            (await db.Companies.Where(c => c.Status == CompanyStatus.Enriched).ToListAsync(ct))
+                .OrderByDescending(Priority).Take(limit).ToList();
+
+        if (opts.Claude.UseBatch)
+        {
+            // Batch-id'et gemmes, så svarene (som er betalt) kan hentes næste gang, hvis programmet lukkes undervejs.
+            var pendingFile = paths.Resolve(Path.Combine(Path.GetDirectoryName(opts.DatabasePath) ?? "data", "pending-batch.txt"));
+            string batchId;
+            List<Company> batch;
+            if (File.Exists(pendingFile))
+            {
+                var lines = await File.ReadAllLinesAsync(pendingFile, ct);
+                batchId = lines[0].Trim();
+                var ids = lines.Length > 1
+                    ? lines[1].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet()
+                    : new HashSet<int>();
+                batch = await db.Companies.Where(c => ids.Contains(c.Id) && c.Status == CompanyStatus.Enriched).ToListAsync(ct);
+                log($"Henter først svarene fra sidste batch ({batch.Count} virksomheder). Tryk Skriv igen bagefter for nye.");
+            }
+            else
+            {
+                batch = await PickTodoAsync();
+                if (batch.Count == 0) { log("Ingen virksomheder er klar til at få skrevet en ansøgning."); return; }
+                log($"Skriver ansøgninger til {batch.Count} virksomheder med {opts.Claude.Model} via Batch API (halv pris) …");
+                batchId = await writer.SubmitBatchAsync(batch.Select(c => (c, (IReadOnlyList<string>)CandidateEmails(c))).ToList(), ct);
+                await File.WriteAllLinesAsync(pendingFile, [batchId, string.Join(",", batch.Select(c => c.Id))], ct);
+                log($"Batch sendt ({batchId}). Det tager typisk et par minutter …");
+            }
+
+            await writer.WaitForBatchAsync(batchId, log, ct);
+            var outcomes = await writer.ReadBatchResultsAsync(batchId,
+                batch.ToDictionary(ApplicationWriter.BatchId, c => (IReadOnlyList<string>)CandidateEmails(c)), ct);
+            foreach (var c in batch)
+                Apply(c, outcomes.GetValueOrDefault(ApplicationWriter.BatchId(c)) ?? new(null, "Intet svar i batchen", 0, 0, 0));
+            await db.SaveChangesAsync(ct);
+            File.Delete(pendingFile);
+        }
+        else
+        {
+            var todo = await PickTodoAsync();
+            log($"Skriver ansøgninger til {todo.Count} virksomheder med {opts.Claude.Model} …");
+            using var gate = new SemaphoreSlim(Math.Max(1, opts.Claude.Concurrency));
+            var dbLock = new SemaphoreSlim(1);
+
+            await Task.WhenAll(todo.Select(async c =>
+            {
+                await gate.WaitAsync(ct);
                 try
                 {
-                    Interlocked.Add(ref inTok, outcome.InputTokens);
-                    Interlocked.Add(ref outTok, outcome.OutputTokens);
-                    Interlocked.Add(ref cacheTok, outcome.CacheReadTokens);
-                    if (outcome.Result is null)
+                    var outcome = await writer.WriteAsync(c, CandidateEmails(c), ct);
+                    await dbLock.WaitAsync(ct);
+                    try
                     {
-                        c.Status = CompanyStatus.Error; c.StatusNote = outcome.Error; failed++;
-                        log($"  ! {c.Name}: {outcome.Error}");
+                        Apply(c, outcome);
+                        await db.SaveChangesAsync(ct);
                     }
-                    else if (!outcome.Result.Relevant || outcome.Result.FitScore < opts.Claude.MinFitScore)
-                    {
-                        c.Status = CompanyStatus.Skipped; c.FitScore = outcome.Result.FitScore; c.FitReason = outcome.Result.FitReason;
-                        c.StatusNote = "AI: passer ikke"; skipped++;
-                        log($"  – {c.Name} ({outcome.Result.FitScore}/10): {outcome.Result.FitReason}");
-                    }
-                    else
-                    {
-                        var r = outcome.Result;
-                        c.FitScore = r.FitScore; c.FitReason = r.FitReason; c.Status = CompanyStatus.Drafted;
-                        db.Applications.Add(new Application
-                        {
-                            CompanyId = c.Id,
-                            ToEmail = r.RecipientEmail,
-                            ContactName = string.IsNullOrWhiteSpace(r.ContactName) ? null : r.ContactName,
-                            Subject = r.Subject,
-                            Body = r.Body,
-                            IsJobAdReply = c.JobAdUrl is not null,
-                            CvHeadline = r.Cv?.Headline,
-                            CvProfile = r.Cv?.Profile,
-                            CvProjectIds = r.Cv is null ? null : string.Join(",", r.Cv.ProjectIds),
-                            CvHighlightSkills = r.Cv is null ? null : string.Join(",", r.Cv.HighlightSkills),
-                            LetterText = r.ToLetter()?.ToText(),
-                            InputTokens = outcome.InputTokens,
-                            OutputTokens = outcome.OutputTokens,
-                        });
-                        drafted++;
-                        log($"  ✓ {c.Name} ({r.FitScore}/10) → {r.RecipientEmail}");
-                    }
-                    await db.SaveChangesAsync(ct);
+                    finally { dbLock.Release(); }
                 }
-                finally { dbLock.Release(); }
-            }
-            finally { gate.Release(); }
-        }));
+                finally { gate.Release(); }
+            }));
+        }
 
-        // Opus 5.5: $4/MTok input, $20/MTok output, cache-læsning $0.20/MTok (cache-skrivning ~1,25x input)
-        var usd = (inTok * 4.0 + cacheTok * 0.20 + outTok * 20.0) / 1_000_000;
+        // Opus 5.5: $4/MTok input, $20/MTok output, cache-læsning $0.20/MTok (cache-skrivning ~1,25x input). Batch: halv pris.
+        var usd = (inTok * 4.0 + cacheTok * 0.20 + outTok * 20.0) / 1_000_000 * (opts.Claude.UseBatch ? 0.5 : 1.0);
         log($"Færdig: {drafted} udkast klar til review, {skipped} sprunget over, {failed} fejl. Ca. pris: ${usd:F2} (≈ {usd * 6.9:F0} kr).");
     }
 

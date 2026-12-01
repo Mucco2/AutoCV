@@ -27,6 +27,8 @@ public sealed class ClaudeOptions
     public string Model { get; set; } = "claude-opus-5-5";
     public string Effort { get; set; } = "medium";
     public int Concurrency { get; set; } = 4;
+    /// <summary>Skriv via Message Batches API: halv pris, men svarene kommer først efter et par minutter (højst 24 timer).</summary>
+    public bool UseBatch { get; set; } = true;
     /// <summary>Udkast med lavere score markeres som "Skipped" i stedet for at komme i review-køen.</summary>
     public int MinFitScore { get; set; } = 4;
 }

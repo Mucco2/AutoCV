@@ -60,7 +60,7 @@ Læg evt. et rundt foto som `profile/photo-round.png`, sæt `"photo": "profile/p
    ```powershell
    setx ANTHROPIC_API_KEY "sk-ant-..."
    ```
-Pris: ca. **0,3–0,5 kr. pr. ansøgning** med Claude Opus 5.5 (300 ansøgninger ≈ 100–150 kr). Hvis Claude afviser en opgave, prøver API'et automatisk en anden model (server-side fallback). Den bliver dog næppe brugt til ansøgninger.
+Pris: ca. **0,3 kr. pr. ansøgning** med Claude Opus 5.5 (300 ansøgninger ≈ 100 kr). Ansøgningerne skrives via **Batch API** til halv pris, og svarene kommer efter et par minutter. Vil du hellere have dem med det samme (dobbelt pris), så sæt `"UseBatch": false` under `Claude` i `appsettings.json`. Hvis Claude afviser en opgave, prøver API'et automatisk en anden model (server-side fallback). Den bliver dog næppe brugt til ansøgninger.
 
 ### 2. Gmail App Password (til at sende)
 1. Google-konto → **Sikkerhed** → slå **2-trinsbekræftelse** til.

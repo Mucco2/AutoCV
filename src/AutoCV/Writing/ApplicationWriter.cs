@@ -4,8 +4,10 @@ using System.Text.Json.Serialization;
 using Anthropic;
 using Anthropic.Exceptions;
 using Anthropic.Models.Beta.Messages;
+using Anthropic.Models.Beta.Messages.Batches;
 using AutoCV.Data;
 using AutoCV.Documents;
+using AutoCV.Util;
 
 namespace AutoCV.Writing;
 
@@ -59,53 +61,40 @@ public sealed class ApplicationWriter
         _systemPrompt = Prompts.BuildSystemPrompt(profileMarkdown, guidelinesMarkdown, cv);
     }
 
+    private const int MaxTokens = 16000;
+    private const string FallbackBeta = "server-side-fallback-2026-07-01";
+
+    private BetaOutputConfig BuildOutputConfig() => new()
+    {
+        Effort = _opts.Effort.ToLowerInvariant() switch
+        {
+            "low" => Effort.Low,
+            "high" => Effort.High,
+            _ => Effort.Medium,
+        },
+        Format = new BetaJsonOutputFormat { Schema = Prompts.OutputSchema(_cv) },
+    };
+
+    // Samme system-prompt (byte for byte) i hvert kald, så den kan læses fra cachen.
+    private List<BetaTextBlockParam> BuildSystem() =>
+        [new() { Text = _systemPrompt, CacheControl = new BetaCacheControlEphemeral() }];
+
     public async Task<WriteOutcome> WriteAsync(Company c, IReadOnlyList<string> candidateEmails, CancellationToken ct = default)
     {
         var parameters = new MessageCreateParams
         {
             Model = _opts.Model,
-            MaxTokens = 16000,
-            Betas = ["server-side-fallback-2026-07-01"],
+            MaxTokens = MaxTokens,
+            Betas = [FallbackBeta],
             Fallbacks = new Default(),
-            OutputConfig = new BetaOutputConfig
-            {
-                Effort = _opts.Effort.ToLowerInvariant() switch
-                {
-                    "low" => Effort.Low,
-                    "high" => Effort.High,
-                    _ => Effort.Medium,
-                },
-                Format = new BetaJsonOutputFormat { Schema = Prompts.OutputSchema(_cv) },
-            },
-            System = new List<BetaTextBlockParam>
-            {
-                new() { Text = _systemPrompt, CacheControl = new BetaCacheControlEphemeral() },
-            },
+            OutputConfig = BuildOutputConfig(),
+            System = BuildSystem(),
             Messages = [new BetaUserMessageParam { Content = Prompts.BuildCompanyMessage(c, candidateEmails) }],
         };
 
         try
         {
-            BetaMessage resp = await _client.Beta.Messages.Create(parameters, ct);
-            long inTok = resp.Usage.InputTokens, outTok = resp.Usage.OutputTokens;
-            long cacheRead = resp.Usage.CacheReadInputTokens ?? 0;
-
-            if (resp.StopReason == "refusal")
-                return new(null, "Claude afviste opgaven (refusal)", inTok, outTok, cacheRead);
-            if (resp.StopReason == "max_tokens")
-                return new(null, "Svaret blev afskåret (max_tokens)", inTok, outTok, cacheRead);
-
-            var json = new StringBuilder();
-            foreach (var block in resp.Content)
-                if (block.TryPickText(out var text)) json.Append(text.Text);
-
-            var result = JsonSerializer.Deserialize<WrittenApplication>(json.ToString());
-            if (result is null) return new(null, "Tomt svar fra Claude", inTok, outTok, cacheRead);
-
-            var problem = Validate(result, candidateEmails, _cv);
-            return problem is null
-                ? new(Clean(result), null, inTok, outTok, cacheRead)
-                : new(null, problem, inTok, outTok, cacheRead);
+            return ParseResponse(await _client.Beta.Messages.Create(parameters, ct), candidateEmails);
         }
         catch (AnthropicRateLimitException ex)
         {
@@ -115,9 +104,105 @@ public sealed class ApplicationWriter
         {
             return new(null, "API-fejl: " + ex.Message, 0, 0, 0);
         }
+    }
+
+    // ------------------------------------------------------------ Message Batches (halv pris)
+
+    /// <summary>
+    /// Sender alle virksomheder som én batch. Batches koster det halve af almindelige kald og bliver typisk
+    /// færdige på få minutter (højst 24 timer). Returnerer batch-id'et; custom_id er "c{CompanyId}".
+    /// </summary>
+    public async Task<string> SubmitBatchAsync(IReadOnlyList<(Company Company, IReadOnlyList<string> Emails)> items, CancellationToken ct = default)
+    {
+        var requests = items.Select(i => new Request
+        {
+            CustomID = BatchId(i.Company),
+            Params = new Params
+            {
+                Model = _opts.Model,
+                MaxTokens = MaxTokens,
+                Fallbacks = new Default(),
+                OutputConfig = BuildOutputConfig(),
+                System = BuildSystem(),
+                Messages = [new BetaUserMessageParam { Content = Prompts.BuildCompanyMessage(i.Company, i.Emails) }],
+            },
+        }).ToList();
+
+        BetaMessageBatch batch = await _client.Beta.Messages.Batches.Create(new BatchCreateParams
+        {
+            Betas = [FallbackBeta],
+            Requests = requests,
+        }, ct);
+        return batch.ID;
+    }
+
+    /// <summary>Venter, til batchen er færdig, og skriver status undervejs.</summary>
+    public async Task WaitForBatchAsync(string batchId, Action<string> log, CancellationToken ct = default)
+    {
+        var started = DateTime.UtcNow;
+        long lastDone = -1;
+        while (true)
+        {
+            BetaMessageBatch batch = await _client.Beta.Messages.Batches.Retrieve(batchId, cancellationToken: ct);
+            var n = batch.RequestCounts;
+            if (batch.ProcessingStatus == ProcessingStatus.Ended) return;
+            long done = n.Succeeded + n.Errored + n.Canceled + n.Expired;
+            if (done != lastDone)
+            {
+                log($"  … {done}/{done + n.Processing} færdige ({(DateTime.UtcNow - started).TotalMinutes:F0} min)");
+                lastDone = done;
+            }
+            await Task.Delay(TimeSpan.FromSeconds(20), ct);
+        }
+    }
+
+    /// <summary>Henter resultaterne fra en færdig batch og validerer hvert svar som ved almindelige kald.</summary>
+    public async Task<Dictionary<string, WriteOutcome>> ReadBatchResultsAsync(
+        string batchId, IReadOnlyDictionary<string, IReadOnlyList<string>> emailsByCustomId, CancellationToken ct = default)
+    {
+        var outcomes = new Dictionary<string, WriteOutcome>();
+        await foreach (var item in _client.Beta.Messages.Batches.ResultsStreaming(batchId, cancellationToken: ct))
+        {
+            if (!emailsByCustomId.TryGetValue(item.CustomID, out var emails)) continue;
+            if (item.Result.TryPickSucceeded(out var ok))
+                outcomes[item.CustomID] = ParseResponse(ok.Message, emails);
+            else if (item.Result.TryPickErrored(out var err))
+                outcomes[item.CustomID] = new(null, "API-fejl i batch: " + Text.Truncate(err.Error.ToString(), 300), 0, 0, 0);
+            else
+                outcomes[item.CustomID] = new(null, "Batch-kaldet blev annulleret eller udløb", 0, 0, 0);
+        }
+        return outcomes;
+    }
+
+    public static string BatchId(Company c) => "c" + c.Id;
+
+    private WriteOutcome ParseResponse(BetaMessage resp, IReadOnlyList<string> candidateEmails)
+    {
+        long inTok = resp.Usage.InputTokens, outTok = resp.Usage.OutputTokens;
+        long cacheRead = resp.Usage.CacheReadInputTokens ?? 0;
+
+        if (resp.StopReason == "refusal")
+            return new(null, "Claude afviste opgaven (refusal)", inTok, outTok, cacheRead);
+        if (resp.StopReason == "max_tokens")
+            return new(null, "Svaret blev afskåret (max_tokens)", inTok, outTok, cacheRead);
+
+        var json = new StringBuilder();
+        foreach (var block in resp.Content)
+            if (block.TryPickText(out var text)) json.Append(text.Text);
+
+        try
+        {
+            var result = JsonSerializer.Deserialize<WrittenApplication>(json.ToString());
+            if (result is null) return new(null, "Tomt svar fra Claude", inTok, outTok, cacheRead);
+
+            var problem = Validate(result, candidateEmails, _cv);
+            return problem is null
+                ? new(Clean(result), null, inTok, outTok, cacheRead)
+                : new(null, problem, inTok, outTok, cacheRead);
+        }
         catch (JsonException ex)
         {
-            return new(null, "Kunne ikke læse JSON fra Claude: " + ex.Message, 0, 0, 0);
+            return new(null, "Kunne ikke læse JSON fra Claude: " + ex.Message, inTok, outTok, cacheRead);
         }
     }
 

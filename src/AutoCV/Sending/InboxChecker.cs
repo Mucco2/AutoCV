@@ -42,10 +42,28 @@ public sealed partial class InboxChecker(MailOptions opts)
         var inbox = imap.Inbox;
         await inbox.OpenAsync(FolderAccess.ReadOnly, ct);
 
-        var uids = await inbox.SearchAsync(SearchQuery.DeliveredAfter(DateTime.Today.AddDays(-daysBack)), ct);
-        foreach (var uid in uids)
+        // Svar kan tidligst komme efter første afsendelse, så der er ingen grund til at søge længere tilbage.
+        var since = DateTime.Today.AddDays(-daysBack);
+        if (sent.Count > 0 && sent.Min(a => a.SentAt!.Value).ToLocalTime().Date.AddDays(-1) is var firstSent && firstSent > since)
+            since = firstSent;
+        var uids = await inbox.SearchAsync(SearchQuery.DeliveredAfter(since), ct);
+
+        // Hent kun headers først. Hele mailen (med vedhæftninger) downloades kun for mulige svar og bounces.
+        IList<IMessageSummary> summaries = uids.Count == 0
+            ? new List<IMessageSummary>()
+            : await inbox.FetchAsync(uids, MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.References, ct);
+        foreach (var s in summaries)
         {
-            var msg = await inbox.GetMessageAsync(uid, ct);
+            var env = s.Envelope;
+            var sFrom = env?.From.Mailboxes.FirstOrDefault()?.Address?.ToLowerInvariant() ?? "";
+            bool maybeBounce = sFrom.StartsWith("mailer-daemon@") || sFrom.StartsWith("postmaster@")
+                || env?.Subject?.Contains("Delivery Status Notification", StringComparison.OrdinalIgnoreCase) == true;
+            bool maybeReply = (env?.InReplyTo is { } irt && byMessageId.ContainsKey(irt.Trim('<', '>')))
+                || (s.References?.Any(r => byMessageId.ContainsKey(r.Trim('<', '>'))) ?? false)
+                || (Domains.EmailDomain(sFrom) is { } sd && byDomain.ContainsKey(sd));
+            if (!maybeBounce && !maybeReply) continue;
+
+            var msg = await inbox.GetMessageAsync(s.UniqueId, ct);
             var from = msg.From.Mailboxes.FirstOrDefault()?.Address?.ToLowerInvariant() ?? "";
             var text = msg.TextBody ?? msg.HtmlBody ?? "";
 

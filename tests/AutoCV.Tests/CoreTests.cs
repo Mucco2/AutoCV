@@ -373,3 +373,94 @@ public class RecipientRankingTests
         Assert.True(EmailExtractor.Score("kundeservice@acme.dk", "acme.dk") < EmailExtractor.Score("info@acme.dk", "acme.dk"));
     }
 }
+
+public class InboxTextTests
+{
+    [Fact]
+    public void Cp1252_control_chars_become_real_quotes_and_dashes()
+    {
+        Assert.Equal("vælger du ”Job hos os” – €5", Text.FixCp1252("vælger du \u0094Job hos os\u0094 \u0096 \u00805"));
+        Assert.Equal("Hej Alex, æøå", Text.FixCp1252("Hej Alex, æøå"));
+    }
+
+    [Fact]
+    public void Later_reply_in_same_thread_keeps_the_earlier_one()
+    {
+        var first = InboxChecker.MergeReply("Vi tager desværre ikke elever.", new DateTime(2026, 12, 1, 10, 0, 0), null, null);
+        Assert.Equal("Vi tager desværre ikke elever.", first);
+
+        var merged = InboxChecker.MergeReply("Super fint. Vi holder kontakten", new DateTime(2026, 12, 1, 15, 28, 0),
+            first, new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc));
+        Assert.StartsWith("[01.12] Super fint", merged);
+        Assert.Contains("Vi tager desværre ikke elever.", merged);
+    }
+}
+
+public class NeverRecipientTests
+{
+    [Theory]
+    [InlineData("investor@acme.dk")]
+    [InlineData("regnskabsservice@acme.dk")]
+    [InlineData("faktura@acme.dk")]
+    [InlineData("GDPR@acme.dk")]
+    [InlineData("noreply@acme.dk")]
+    public void Never_used_as_recipient(string email)
+    {
+        Assert.True(EmailExtractor.IsNeverRecipient(email));
+        Assert.True(EmailExtractor.Score(email, Domains.EmailDomain(email)) < 40);
+        Assert.Empty(Pipeline.CandidateEmails(new Company { Name = "X", Source = "test", Domain = Domains.EmailDomain(email), SourceContactEmail = email, FoundEmails = email }));
+    }
+
+    [Theory]
+    [InlineData("irene@acme.dk")]      // "ir" kun som hele ordet
+    [InlineData("info@acme.dk")]
+    [InlineData("payroll.hr@acme.dk")] // ikke "pay" som hele ordet
+    public void Ordinary_addresses_are_not_blocked(string email) =>
+        Assert.False(EmailExtractor.IsNeverRecipient(email));
+}
+
+public class MailDomainCheckTests
+{
+    private static MailDomainCheck Fake(params (string domain, bool? ok)[] answers) =>
+        new((d, _) => Task.FromResult(answers.FirstOrDefault(a => a.domain == d).ok));
+
+    [Fact]
+    public async Task Company_with_only_a_dead_domain_becomes_NoEmail()
+    {
+        var c = new Company { Name = "Museet", Source = "laerepladsen", Status = CompanyStatus.Enriched,
+            Domain = "musset.dk", SourceContactEmail = "post@musset.dk" };
+        var ok = await Pipeline.RemoveUndeliverableAsync(c, Fake(("musset.dk", false)), default);
+        Assert.False(ok);
+        Assert.Equal(CompanyStatus.NoEmail, c.Status);
+        Assert.Null(c.SourceContactEmail);
+        Assert.Contains("post@musset.dk", c.StatusNote);
+    }
+
+    [Fact]
+    public async Task Dead_source_contact_is_dropped_but_live_website_address_is_kept()
+    {
+        var c = new Company { Name = "Acme", Source = "laerepladsen", Status = CompanyStatus.Enriched,
+            Domain = "acme.dk", SourceContactEmail = "hr@acme-gammel.dk", FoundEmails = "job@acme.dk" };
+        var ok = await Pipeline.RemoveUndeliverableAsync(c, Fake(("acme-gammel.dk", false), ("acme.dk", true)), default);
+        Assert.True(ok);
+        Assert.Equal(CompanyStatus.Enriched, c.Status);
+        Assert.Equal(["job@acme.dk"], Pipeline.CandidateEmails(c));
+    }
+
+    [Fact]
+    public async Task Unknown_dns_answer_never_blocks()
+    {
+        var c = new Company { Name = "Acme", Source = "test", Status = CompanyStatus.Enriched, Domain = "acme.dk", FoundEmails = "job@acme.dk" };
+        Assert.True(await Pipeline.RemoveUndeliverableAsync(c, Fake(("acme.dk", null)), default));
+        Assert.Equal("job@acme.dk", c.FoundEmails);
+    }
+
+    [Fact]
+    public async Task Real_dns_lookup_rejects_a_misspelled_domain()
+    {
+        // Rigtigt DNS-opslag (.invalid findes aldrig, RFC 2606). Uden netværk er svaret null (ukendt), og så fejler testen ikke.
+        var dns = new MailDomainCheck();
+        Assert.NotEqual(true, await dns.CanReceiveAsync("post@stavefejl.invalid"));
+        Assert.NotEqual(false, await dns.CanReceiveAsync("someone@gmail.com"));
+    }
+}

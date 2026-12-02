@@ -152,13 +152,33 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
     public static List<string> CandidateEmails(Company c)
     {
         var list = new List<string>();
-        if (c.SourceContactEmail is { } src && EmailExtractor.IsPlausible(src)) list.Add(src);
+        if (c.SourceContactEmail is { } src && EmailExtractor.IsPlausible(src) && !EmailExtractor.IsNeverRecipient(src)) list.Add(src);
         if (!string.IsNullOrWhiteSpace(c.FoundEmails))
         {
             var found = c.FoundEmails.Split(',', StringSplitOptions.RemoveEmptyEntries);
             list.AddRange(EmailExtractor.Rank(found, c.Domain).Where(e => EmailExtractor.IsPlausible(e) && EmailExtractor.Score(e, c.Domain) >= 40));
         }
         return list.Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
+    }
+
+    /// <summary>
+    /// Fjerner kandidat-adresser på domæner, der ikke kan modtage mail (fx en stavefejl i lærepladsen.dk's kontaktdata).
+    /// Returnerer false og sætter status NoEmail, hvis der ikke er nogen brugbar adresse tilbage.
+    /// </summary>
+    public static async Task<bool> RemoveUndeliverableAsync(Company c, MailDomainCheck dns, CancellationToken ct)
+    {
+        var dead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in CandidateEmails(c))
+            if (await dns.CanReceiveAsync(e, ct) == false) dead.Add(e);
+        if (dead.Count == 0) return true;
+
+        if (c.SourceContactEmail is { } src && dead.Contains(src)) c.SourceContactEmail = null;
+        if (!string.IsNullOrWhiteSpace(c.FoundEmails))
+            c.FoundEmails = string.Join(",", c.FoundEmails.Split(',', StringSplitOptions.RemoveEmptyEntries).Where(e => !dead.Contains(e.Trim())));
+        c.StatusNote = $"Domænet kan ikke modtage mail (findes ikke eller har ingen mailserver): {string.Join(", ", dead)}";
+        if (CandidateEmails(c).Count > 0) return true;
+        c.Status = CompanyStatus.NoEmail;
+        return false;
     }
 
     /// <summary>Hvem skal have en ansøgning først.</summary>
@@ -237,9 +257,21 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
             }
         }
 
-        async Task<List<Company>> PickTodoAsync() =>
-            (await db.Companies.Where(c => c.Status == CompanyStatus.Enriched).ToListAsync(ct))
-                .OrderByDescending(Priority).Take(limit).ToList();
+        // Virksomheder, hvis mail-domæne ikke findes, springes over, før der betales for en ansøgning.
+        var mailDns = new MailDomainCheck();
+        async Task<List<Company>> PickTodoAsync()
+        {
+            var ordered = (await db.Companies.Where(c => c.Status == CompanyStatus.Enriched).ToListAsync(ct)).OrderByDescending(Priority);
+            var picked = new List<Company>();
+            foreach (var c in ordered)
+            {
+                if (picked.Count >= limit) break;
+                if (await RemoveUndeliverableAsync(c, mailDns, ct)) picked.Add(c);
+                else log($"  – {c.Name}: {c.StatusNote}");
+            }
+            await db.SaveChangesAsync(ct);
+            return picked;
+        }
 
         if (opts.Claude.UseBatch)
         {
@@ -354,19 +386,24 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         int budget = testMode ? Math.Min(max, 3) : Math.Min(max, m.DailyLimit - sentToday);
         if (budget <= 0) { log($"Dagens grænse på {m.DailyLimit} er nået ({sentToday} sendt i dag)."); return 0; }
 
+        // Lidt ekstra i køen, så en ansøgning, der springes over, bliver erstattet af den næste.
         var queue = await db.Applications.Include(a => a.Company)
             .Where(a => a.Company.Status == CompanyStatus.Approved && a.SentAt == null)
-            .OrderBy(a => a.ApprovedAt).Take(budget).ToListAsync(ct);
+            .OrderBy(a => a.ApprovedAt).Take(testMode ? budget : budget + 10).ToListAsync(ct);
         if (queue.Count == 0) { log("Ingen godkendte ansøgninger i køen."); return 0; }
+        int planned = Math.Min(budget, queue.Count);
 
         log(testMode
-            ? $"TESTTILSTAND: sender {queue.Count} mails til {m.TestRecipient} (virksomhederne får intet)."
-            : $"Sender {queue.Count} ansøgninger (i dag: {sentToday}/{m.DailyLimit}) …");
+            ? $"TESTTILSTAND: sender {planned} mails til {m.TestRecipient} (virksomhederne får intet)."
+            : $"Sender {planned} ansøgninger (i dag: {sentToday}/{m.DailyLimit}) …");
 
         int sent = 0;
+        var mailDns = new MailDomainCheck();
         await using var sender = new MailSender(m);
         foreach (var app in queue)
         {
+            if (sent >= budget) break;
+
             // sidste sikkerhedstjek mod dobbelt-afsendelse
             if (!testMode)
             {
@@ -374,6 +411,17 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
                 bool already = await db.Applications.AnyAsync(o => o.Id != app.Id && o.SentAt != null &&
                     (o.ToEmail == app.ToEmail || (domain != null && o.ToEmail.EndsWith("@" + domain))), ct);
                 if (already) { app.Company.Status = CompanyStatus.Skipped; app.Company.StatusNote = "Allerede sendt til samme domæne"; await db.SaveChangesAsync(ct); continue; }
+
+                // et domæne, der ikke findes, giver en sikker bounce, og bounces skader Gmail-kontoens omdømme
+                if (await mailDns.CanReceiveAsync(app.ToEmail, ct) == false)
+                {
+                    app.Error = $"Ikke sendt: domænet {domain} kan ikke modtage mail (findes ikke eller har ingen mailserver). Ret adressen og godkend igen.";
+                    app.Company.Status = CompanyStatus.NoEmail;
+                    app.Company.StatusNote = app.Error;
+                    await db.SaveChangesAsync(ct);
+                    log($"  – {app.Company.Name} <{app.ToEmail}>: domænet kan ikke modtage mail, springes over");
+                    continue;
+                }
             }
 
             try
@@ -400,7 +448,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
                 break; // stop ved første fejl (Gmail-grænse, login osv.)
             }
 
-            if (sent < queue.Count)
+            if (sent < planned)
             {
                 var delay = Random.Shared.Next(m.MinDelaySeconds, m.MaxDelaySeconds + 1);
                 if (testMode) delay = 3;

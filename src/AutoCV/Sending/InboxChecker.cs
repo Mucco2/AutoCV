@@ -65,7 +65,7 @@ public sealed partial class InboxChecker(MailOptions opts)
 
             var msg = await inbox.GetMessageAsync(s.UniqueId, ct);
             var from = msg.From.Mailboxes.FirstOrDefault()?.Address?.ToLowerInvariant() ?? "";
-            var text = msg.TextBody ?? msg.HtmlBody ?? "";
+            var text = Text.FixCp1252(msg.TextBody ?? msg.HtmlBody ?? "");
 
             // 1) Bounce?
             if (from.StartsWith("mailer-daemon@") || from.StartsWith("postmaster@") || msg.Subject?.Contains("Delivery Status Notification", StringComparison.OrdinalIgnoreCase) == true)
@@ -96,8 +96,8 @@ public sealed partial class InboxChecker(MailOptions opts)
                 continue;
             }
 
+            match.ReplySnippet = MergeReply(Text.Squash(StripQuoted(text)), msg.Date.LocalDateTime, match.ReplySnippet, match.RepliedAt);
             match.RepliedAt = msg.Date.UtcDateTime;
-            match.ReplySnippet = Text.Truncate(Text.Squash(StripQuoted(text)), 500);
             match.Company.Status = CompanyStatus.Replied;
             replies++;
             lines.Add($"SVAR    {match.Company.Name} ({from}): {Text.Truncate(match.ReplySnippet, 140)}");
@@ -106,6 +106,18 @@ public sealed partial class InboxChecker(MailOptions opts)
         await imap.DisconnectAsync(true, ct);
         await db.SaveChangesAsync(ct);
         return new(replies, bounces, autos, lines);
+    }
+
+    /// <summary>
+    /// Nyeste svar først. Kommer der flere svar i samme tråd (fx "nej tak" og senere "vi holder kontakten"),
+    /// bevares det tidligere svar under det nye i stedet for at blive overskrevet.
+    /// </summary>
+    public static string MergeReply(string newText, DateTime newDateLocal, string? previous, DateTime? previousUtc)
+    {
+        var fresh = Text.Truncate(newText, 500);
+        if (string.IsNullOrWhiteSpace(previous) || previousUtc is null) return fresh;
+        var stamped = previous.StartsWith('[') ? previous : $"[{previousUtc.Value.ToLocalTime():dd.MM}] {previous}";
+        return Text.Truncate($"[{newDateLocal:dd.MM}] {fresh} ‖ {stamped}", 1500);
     }
 
     private static Application? MatchByHeaders(MimeMessage msg, Dictionary<string, Application> byMessageId)

@@ -70,4 +70,24 @@ public static partial class Text
 
     public static string Truncate(string? s, int max) =>
         string.IsNullOrEmpty(s) ? "" : s.Length <= max ? s : s[..max] + " …";
+
+    /// <summary>
+    /// Mails, der siger iso-8859-1 men faktisk er Windows-1252 (typisk Outlook), giver kontroltegn som U+0094
+    /// i stedet for ”. Her oversættes de tegn i området U+0080–U+009F, som Windows-1252 bruger.
+    /// </summary>
+    public static string FixCp1252(string s)
+    {
+        if (!s.Any(ch => ch is >= '\u0080' and <= '\u009F')) return s;
+        var chars = s.ToCharArray();
+        for (int i = 0; i < chars.Length; i++)
+            if (chars[i] is >= '\u0080' and <= '\u009F' && Cp1252[chars[i] - 0x80] is var m && m != '\0')
+                chars[i] = m;
+        return new string(chars);
+    }
+
+    private static readonly char[] Cp1252 =
+    [
+        '€', '\0', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\0', 'Ž', '\0',
+        '\0', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\0', 'ž', 'Ÿ',
+    ];
 }

@@ -90,9 +90,27 @@ public static partial class EmailExtractor
         ("kundeservice", 15), ("service", 15), ("erhverv", 15), ("csr", 5), ("shop", 5), ("webshop", 5), ("forening", 5), ("bestilling", 5),
     ];
 
+    // Adresser, en ansøgning aldrig må sendes til, selv hvis det er den eneste på hjemmesiden
+    // (fx investor@firma.dk: investor relations læser ikke ansøgninger, og det ser useriøst ud).
+    private static readonly string[] NeverRecipient =
+    [
+        "investor", "investors", "ir", "faktura", "fakturering", "invoice", "invoices", "billing", "regnskab", "bogholderi",
+        "accounting", "kreditor", "debitor", "pay", "payment", "gdpr", "privacy", "dpo", "persondata", "databeskyttelse",
+        "whistleblower", "abuse", "noreply", "no-reply", "donotreply", "unsubscribe", "nyhedsbrev", "newsletter",
+    ];
+
+    public static bool IsNeverRecipient(string email)
+    {
+        var at = email.IndexOf('@');
+        var local = (at > 0 ? email[..at] : email).ToLowerInvariant();
+        return NeverRecipient.Any(p => local == p || local.StartsWith(p + ".") || local.StartsWith(p + "-") || local.StartsWith(p + "_")
+                                       || (p.Length >= 5 && local.StartsWith(p)));   // lange ord også som præfiks: regnskabsservice@, investorrelations@
+    }
+
     public static int Score(string email, string? companyDomain)
     {
-        var local = email[..email.IndexOf('@')];
+        if (IsNeverRecipient(email)) return -100;
+        var local = email[..email.IndexOf('@')].ToLowerInvariant();
         int score = 30; // ukendt lokal-del, typisk en person (fx "mads@firma.dk")
         foreach (var (prefix, s) in LocalScores)
         {

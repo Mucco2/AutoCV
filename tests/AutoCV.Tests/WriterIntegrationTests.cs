@@ -194,16 +194,18 @@ public class WriterIntegrationTests
         Assert.Null(outcomes["c8"].Result);
         Assert.Contains("udløb", outcomes["c8"].Error);
 
-        // én request pr. virksomhed, med fallback og den samme cachebare system-prompt
+        // én request pr. virksomhed med den samme cachebare system-prompt.
+        // Uden fallbacks: Batch API'et afviser dem med 400 ("not supported for batch requests").
         Assert.Contains("POST /v1/messages/batches", requests);
-        Assert.Contains("server-side-fallback-2026-07-01", createBeta);
+        Assert.DoesNotContain("server-side-fallback", createBeta ?? "");
         using var doc = JsonDocument.Parse(createBody!);
         var reqs = doc.RootElement.GetProperty("requests");
         Assert.Equal(2, reqs.GetArrayLength());
         Assert.Equal("c7", reqs[0].GetProperty("custom_id").GetString());
         var p0 = reqs[0].GetProperty("params");
         var p1 = reqs[1].GetProperty("params");
-        Assert.Equal("default", p0.GetProperty("fallbacks").GetString());
+        Assert.False(p0.TryGetProperty("fallbacks", out _));
+        Assert.False(p1.TryGetProperty("fallbacks", out _));
         Assert.Equal("ephemeral", p0.GetProperty("system")[0].GetProperty("cache_control").GetProperty("type").GetString());
         Assert.Equal(p0.GetProperty("system")[0].GetProperty("text").GetString(), p1.GetProperty("system")[0].GetProperty("text").GetString());
         Assert.Contains("Noget helt andet", p1.GetProperty("messages")[0].GetProperty("content").GetString());

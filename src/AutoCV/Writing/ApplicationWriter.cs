@@ -111,6 +111,8 @@ public sealed class ApplicationWriter
     /// <summary>
     /// Sender alle virksomheder som én batch. Batches koster det halve af almindelige kald og bliver typisk
     /// færdige på få minutter (højst 24 timer). Returnerer batch-id'et; custom_id er "c{CompanyId}".
+    /// Batch API'et understøtter ikke server-side fallback (`fallbacks` giver 400), så en sjælden refusal
+    /// ender som fejl på den virksomhed i stedet for at blive skrevet af en anden model.
     /// </summary>
     public async Task<string> SubmitBatchAsync(IReadOnlyList<(Company Company, IReadOnlyList<string> Emails)> items, CancellationToken ct = default)
     {
@@ -121,7 +123,6 @@ public sealed class ApplicationWriter
             {
                 Model = _opts.Model,
                 MaxTokens = MaxTokens,
-                Fallbacks = new Default(),
                 OutputConfig = BuildOutputConfig(),
                 System = BuildSystem(),
                 Messages = [new BetaUserMessageParam { Content = Prompts.BuildCompanyMessage(i.Company, i.Emails) }],
@@ -130,7 +131,6 @@ public sealed class ApplicationWriter
 
         BetaMessageBatch batch = await _client.Beta.Messages.Batches.Create(new BatchCreateParams
         {
-            Betas = [FallbackBeta],
             Requests = requests,
         }, ct);
         return batch.ID;

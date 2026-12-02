@@ -112,7 +112,7 @@ Kommandolinje (samme funktioner):
 |---|---|
 | `-- discover --sources laerepladsen,jobindex,github,jobalerts,manual` | find virksomheder (`ai-search` koster tokens, `--kommuner Ishøj,Greve`) |
 | `-- enrich --limit 200` | hent hjemmesider, e-mails og teknologier (gratis) |
-| `-- write --limit 20` | Claude skriver ansøgninger → review-køen |
+| `-- write --limit 20` | Claude skriver ansøgninger → review-køen (`--ids 12,34` skriver kun til bestemte virksomheder) |
 | `-- send --max 20` | sender **godkendte** (hverdage 8–16, `--now` for at tvinge) |
 | `-- inbox` | finder svar og bounces i din Gmail |
 | `-- export` | CSV-log med P-numre til ansøgningsloggen på lærepladsen.dk |

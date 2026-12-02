@@ -197,7 +197,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
     // ---------------------------------------------------------------- skrivning
 
-    public async Task WriteAsync(int limit, Action<string> log, CancellationToken ct)
+    public async Task WriteAsync(int limit, Action<string> log, CancellationToken ct, IReadOnlySet<int>? onlyIds = null)
     {
         if (DemoMode) { log("Demo-tilstand: AI-skrivning er slået fra (opdigtede data)."); return ; }
         var claude = TryCreateClaude();
@@ -261,7 +261,8 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         var mailDns = new MailDomainCheck();
         async Task<List<Company>> PickTodoAsync()
         {
-            var ordered = (await db.Companies.Where(c => c.Status == CompanyStatus.Enriched).ToListAsync(ct)).OrderByDescending(Priority);
+            var ordered = (await db.Companies.Where(c => c.Status == CompanyStatus.Enriched).ToListAsync(ct))
+                .Where(c => onlyIds is not { Count: > 0 } || onlyIds.Contains(c.Id)).OrderByDescending(Priority);
             var picked = new List<Company>();
             foreach (var c in ordered)
             {

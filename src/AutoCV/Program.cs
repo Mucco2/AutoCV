@@ -56,7 +56,10 @@ switch (command)
         await pipeline.EnrichAsync(Arg("limit", 200), Log, cts.Token);
         return;
     case "write":
-        await pipeline.WriteAsync(Arg("limit", 20), Log, cts.Token);
+        // --ids 12,34: skriv kun til bestemte virksomheder (fx efter en rettet adresse), uanset prioritet
+        var onlyIds = ArgStr("ids")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => int.TryParse(s, out var id) ? id : -1).Where(id => id > 0).ToHashSet();
+        await pipeline.WriteAsync(Arg("limit", 20), Log, cts.Token, onlyIds);
         return;
     case "send":
         await pipeline.SendApprovedAsync(Arg("max", 1000), Flag("now"), Log, cts.Token);

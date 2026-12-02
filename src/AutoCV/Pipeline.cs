@@ -531,11 +531,12 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, $"ansoegningslog-{DateTime.Now:yyyy-MM-dd}.csv");
         static string Q(string? s) => "\"" + (s ?? "").Replace("\"", "\"\"") + "\"";
-        var lines = new List<string> { "Dato;Virksomhed;CVR;P-nummer;Telefon;E-mail;Emne;Type;Status;Svar;Opfølgning" };
+        // Note: fx "Søgt via hjemmesidens formular", når firmaet bad om det i stedet for e-mail
+        var lines = new List<string> { "Dato;Virksomhed;CVR;P-nummer;Telefon;E-mail;Emne;Type;Status;Svar;Opfølgning;Note" };
         lines.AddRange(apps.Select(a => string.Join(";",
             a.SentAt!.Value.ToLocalTime().ToString("yyyy-MM-dd"), Q(a.Company.Name), Q(a.Company.Cvr), Q(a.Company.Pnr), Q(a.Company.Phone),
             Q(a.ToEmail), Q(a.Subject), a.IsJobAdReply ? "Opslag" : "Uopfordret", a.Company.Status.ToString(),
-            Q(a.ReplySnippet), a.FollowUpSentAt?.ToLocalTime().ToString("yyyy-MM-dd") ?? "")));
+            Q(a.ReplySnippet), a.FollowUpSentAt?.ToLocalTime().ToString("yyyy-MM-dd") ?? "", Q(a.Company.StatusNote))));
         await File.WriteAllLinesAsync(file, lines, new System.Text.UTF8Encoding(true), ct);
         return file;
     }

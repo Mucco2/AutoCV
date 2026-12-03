@@ -67,6 +67,14 @@ switch (command)
     case "inbox":
         await pipeline.InboxAsync(Log, cts.Token);
         return;
+    case "webform":
+        // Søg via en webformular i stedet for mail: --id 12 --url https://... [--job] [--website firma.dk]
+        Log(await pipeline.SetApplyUrlAsync(Arg("id", 0), ArgStr("url") ?? "", Flag("job"), ArgStr("website"), cts.Token));
+        return;
+    case "reply":
+        // Svar på virksomhedernes svar i samme tråd, fra en JSON-fil i data/ (--dry viser svarene uden at sende)
+        await pipeline.SendRepliesAsync(paths.Resolve(ArgStr("file") ?? "data/replies.json"), Flag("dry"), Log, cts.Token);
+        return;
     case "export":
         Log("Gemt: " + await pipeline.ExportLogAsync(cts.Token));
         return;
@@ -167,6 +175,8 @@ switch (command)
               ... -- write    [--limit 20]                  skriv ansøgninger med Claude
               ... -- send     [--max 20] [--now]            send GODKENDTE ansøgninger
               ... -- inbox                                  tjek svar og bounces
+              ... -- reply    [--file data/replies.json] [--dry]  svar virksomhederne i samme tråd
+              ... -- webform  --id 12 --url https://... [--job]   søg via webformular (AutoCV skriver, du uploader)
               ... -- export                                 CSV-log (til lærepladsen.dk)
               ... -- status
               ... -- demo                                   prøv dashboardet med opdigtede data (sender intet)

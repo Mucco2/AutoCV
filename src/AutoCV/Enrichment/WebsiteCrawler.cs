@@ -75,6 +75,29 @@ public sealed partial class WebsiteCrawler(HttpClient http, int maxPages = 6, in
         return http;
     }
 
+    /// <summary>
+    /// Teksten fra én side, fx et jobopslag (titel + brødtekst), så ansøgningen kan svare på kravene.
+    /// Respekterer robots.txt. null, hvis siden ikke kan hentes eller kun indlæses med JavaScript.
+    /// </summary>
+    public async Task<string?> FetchPageTextAsync(string url, CancellationToken ct = default)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return null;
+        if (!(await GetRobotsAsync(uri, ct)).IsAllowed(uri.PathAndQuery)) return null;
+        try
+        {
+            using var resp = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!resp.IsSuccessStatusCode || !(resp.Content.Headers.ContentType?.MediaType ?? "").Contains("html")) return null;
+            var doc = await _parser.ParseDocumentAsync(await ReadLimitedAsync(resp, 1_500_000, ct), ct);
+            foreach (var junk in doc.QuerySelectorAll("script,style,noscript,svg,iframe,nav,footer,header")) junk.Remove();
+            var text = Text.Squash(doc.Body?.TextContent ?? "");
+            return text.Length < 200 ? null : Text.Truncate($"{doc.Title}. {text}", 8000);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     public async Task<CrawlResult> CrawlAsync(string website, CancellationToken ct = default)
     {
         var start = Domains.ToUrl(website);

@@ -212,8 +212,14 @@ public sealed class ApplicationWriter
     public static string? Validate(WrittenApplication r, IReadOnlyList<string> candidateEmails, CvData? cv = null)
     {
         if (!r.Relevant) return null; // ok: virksomheden springes over
-        if (string.IsNullOrWhiteSpace(r.RecipientEmail)) return "Ingen modtager valgt";
-        if (!candidateEmails.Contains(r.RecipientEmail.Trim(), StringComparer.OrdinalIgnoreCase))
+        // Ingen fundne e-mails betyder webformular (Company.ApplyUrl): så er der ingen modtager at vælge
+        if (candidateEmails.Count > 0)
+        {
+            if (string.IsNullOrWhiteSpace(r.RecipientEmail)) return "Ingen modtager valgt";
+            if (!candidateEmails.Contains(r.RecipientEmail.Trim(), StringComparer.OrdinalIgnoreCase))
+                return $"Claude valgte en e-mail vi ikke har fundet: {r.RecipientEmail}";
+        }
+        else if (!string.IsNullOrWhiteSpace(r.RecipientEmail))
             return $"Claude valgte en e-mail vi ikke har fundet: {r.RecipientEmail}";
         if (r.Subject.Length is < 10 or > 120) return "Emnelinjen har en mærkelig længde";
         var words = Words(r.Body);
@@ -246,7 +252,7 @@ public sealed class ApplicationWriter
 
     private static WrittenApplication Clean(WrittenApplication r) => r with
     {
-        RecipientEmail = r.RecipientEmail.Trim().ToLowerInvariant(),
+        RecipientEmail = (r.RecipientEmail ?? "").Trim().ToLowerInvariant(),
         Subject = r.Subject.Trim(),
         Body = r.Body.Replace("\r\n", "\n").Trim(),
         FitScore = Math.Clamp(r.FitScore, 1, 10),

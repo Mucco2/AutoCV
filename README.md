@@ -114,7 +114,9 @@ Kommandolinje (samme funktioner):
 | `-- enrich --limit 200` | hent hjemmesider, e-mails og teknologier (gratis) |
 | `-- write --limit 20` | Claude skriver ansøgninger → review-køen (`--ids 12,34` skriver kun til bestemte virksomheder) |
 | `-- send --max 20` | sender **godkendte** (hverdage 8–16, `--now` for at tvinge) |
-| `-- inbox` | finder svar og bounces i din Gmail |
+| `-- inbox` | finder svar og bounces i din Gmail (hvert autosvar vises kun én gang) |
+| `-- webform --id 12 --url https://… --job` | søg via virksomhedens webformular (opslag eller "uopfordret ansøgning"-side): AutoCV henter opslagets tekst og skriver en skræddersyet ansøgning, du uploader PDF'erne og trykker **Markér som søgt**. Den sendes aldrig på mail. Kan også gøres fra fanen *Virksomheder* |
+| `-- reply --file data/replies.json` | svarer virksomhederne i samme tråd, evt. med CV og ansøgning vedhæftet og en kollega på cc (`--dry` viser svarene uden at sende) |
 | `-- export` | CSV-log med P-numre til ansøgningsloggen på lærepladsen.dk |
 | `-- status` | tal |
 
@@ -134,6 +136,7 @@ Egne virksomheder: skriv dem i `data/manual_leads.csv` (`navn;hjemmeside;email;p
 - AI'en må kun bruge fakta fra `profile/profile.md` og virksomhedens egen hjemmeside. Hver tekst tjekkes for opdigtede e-mails, pladsholdere og forkert længde.
 - Modtageren skal være en adresse, der står på virksomhedens egen hjemmeside eller hos kilden. Den bliver aldrig gættet.
 - Højst én ansøgning pr. firma og domæne. Virksomheder, der frabeder sig uopfordrede ansøgninger, springes over.
+- Statslige arbejdsgivere (styrelser, ministerier, Forsvaret, politiet, universiteter) må kun ansætte via stillingsopslag, så de får kun svar på opslag, ikke uopfordrede ansøgninger. Kommuner og regioner får stadig ansøgninger.
 - Langsom afsendelse (1–4 min mellem mails, dagligt loft), og den **stopper ved første fejl**, så Gmail ikke låser kontoen.
 - Robots.txt respekteres, og crawleren henter maks. 6 sider pr. hjemmeside med pauser.
 

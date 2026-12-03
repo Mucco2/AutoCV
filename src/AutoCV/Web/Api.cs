@@ -7,6 +7,7 @@ public sealed record EditDto(string? ToEmail, string? Subject, string? Body, str
 public sealed record ApproveManyDto(int MinFitScore, List<int>? Ids);
 public sealed record IdsDto(List<int> Ids);
 public sealed record DiscoverDto(List<string> Sources, List<string>? Municipalities);
+public sealed record ApplyUrlDto(string Url, bool JobAd, string? Website);
 
 public static class Api
 {
@@ -91,6 +92,13 @@ public static class Api
                 case "reject": a.Company.Status = CompanyStatus.Rejected; break;
                 case "unapprove": a.Company.Status = CompanyStatus.Drafted; a.ApprovedAt = null; break;
                 case "donotcontact": a.Company.Status = CompanyStatus.DoNotContact; break;
+                case "applied":
+                    // Søgt via webformularen: tæller som sendt, men der er ingen mailtråd at følge op i
+                    a.SentAt = DateTime.UtcNow;
+                    a.FollowUpDue = null;
+                    a.Company.Status = CompanyStatus.Sent;
+                    a.Company.StatusNote = $"Søgt via {(a.Company.JobAdUrl is not null ? "opslagets" : "hjemmesidens")} formular {DateTime.Now:dd.MM.yyyy}";
+                    break;
                 case "rewrite":
                     // slet udkastet og send virksomheden tilbage i skrive-køen
                     db.Applications.Remove(a);
@@ -121,11 +129,15 @@ public static class Api
             var list = await q.OrderByDescending(c => c.UpdatedAt).Take(take ?? 300).ToListAsync();
             return Results.Ok(list.Select(c => new
             {
-                c.Id, c.Name, c.Website, c.City, c.PostalCode, c.Phone, c.Source, c.ApprovedTrainingPlace, c.JobAdUrl,
+                c.Id, c.Name, c.Website, c.City, c.PostalCode, c.Phone, c.Source, c.ApprovedTrainingPlace, c.JobAdUrl, c.ApplyUrl,
                 Status = c.Status.ToString(), c.StatusNote, c.FitScore, c.FitReason, c.TechSignals, c.HiringSignal,
                 Emails = Pipeline.CandidateEmails(c),
             }));
         });
+
+        // Søg via webformular (opslag eller "uopfordret ansøgning"-side): AutoCV skriver, du uploader
+        api.MapPut("/companies/{id:int}/applyurl", async (int id, ApplyUrlDto dto) =>
+            Results.Ok(new { message = await pipeline.SetApplyUrlAsync(id, dto.Url, dto.JobAd, dto.Website, default) }));
 
         api.MapPost("/companies/{id:int}/requeue", async (int id) =>
         {
@@ -203,7 +215,7 @@ public static class Api
         Company = new
         {
             a.Company.Id, a.Company.Name, a.Company.Website, a.Company.City, a.Company.Phone, a.Company.Source,
-            a.Company.ApprovedTrainingPlace, a.Company.JobAdUrl, a.Company.FitScore, a.Company.FitReason,
+            a.Company.ApprovedTrainingPlace, a.Company.JobAdUrl, a.Company.ApplyUrl, a.Company.FitScore, a.Company.FitReason,
             a.Company.TechSignals, a.Company.HiringSignal, Status = a.Company.Status.ToString(),
             Emails = Pipeline.CandidateEmails(a.Company),
         },

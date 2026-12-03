@@ -117,6 +117,11 @@ public static class Prompts
         sb.AppendLine(string.IsNullOrWhiteSpace(c.WebsiteText) ? "(ingen tekst hentet)" : Text.Truncate(c.WebsiteText, 12000));
         sb.AppendLine("</hjemmeside_tekst>");
 
+        if (!string.IsNullOrWhiteSpace(c.ApplyUrl))
+            sb.AppendLine($"Ansøgningen indsendes via virksomhedens webformular ({c.ApplyUrl}), ikke på mail. CV og ansøgning uploades som PDF, " +
+                "og mailteksten bruges som motiveret tekst i formularen: skriv den derfor som en kort ansøgningstekst uden \"vedhæftet\". " +
+                "Er der ingen fundne e-mails, så sæt recipient_email til en tom streng.");
+
         sb.AppendLine("<fundne_emails>");
         if (candidateEmails.Count == 0) sb.AppendLine("(ingen)");
         foreach (var e in candidateEmails) sb.AppendLine(e);

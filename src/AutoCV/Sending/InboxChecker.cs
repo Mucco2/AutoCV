@@ -91,6 +91,7 @@ public sealed partial class InboxChecker(MailOptions opts)
             bool isAuto = AutoReplyRx().IsMatch(msg.Subject ?? "") || msg.Headers.Contains("Auto-Submitted") && msg.Headers["Auto-Submitted"] != "no";
             if (isAuto)
             {
+                if (!RegisterAutoReply(match, msg.Date.UtcDateTime)) continue;
                 autos++;
                 lines.Add($"AUTOSVAR {match.Company.Name}: {msg.Subject}");
                 continue;
@@ -98,7 +99,8 @@ public sealed partial class InboxChecker(MailOptions opts)
 
             match.ReplySnippet = MergeReply(Text.Squash(StripQuoted(text)), msg.Date.LocalDateTime, match.ReplySnippet, match.RepliedAt);
             match.RepliedAt = msg.Date.UtcDateTime;
-            match.Company.Status = CompanyStatus.Replied;
+            // "Nej tak → aldrig igen" skal blive ved med at gælde, selv om firmaet skriver igen
+            if (match.Company.Status != CompanyStatus.DoNotContact) match.Company.Status = CompanyStatus.Replied;
             replies++;
             lines.Add($"SVAR    {match.Company.Name} ({from}): {Text.Truncate(match.ReplySnippet, 140)}");
         }
@@ -106,6 +108,16 @@ public sealed partial class InboxChecker(MailOptions opts)
         await imap.DisconnectAsync(true, ct);
         await db.SaveChangesAsync(ct);
         return new(replies, bounces, autos, lines);
+    }
+
+    /// <summary>
+    /// true første gang et autosvar ses. Tidspunktet gemmes, så samme autosvar ikke vises igen ved hvert tjek.
+    /// </summary>
+    public static bool RegisterAutoReply(Application app, DateTime receivedUtc)
+    {
+        if (app.AutoReplyAt is { } seen && seen >= receivedUtc) return false;
+        app.AutoReplyAt = receivedUtc;
+        return true;
     }
 
     /// <summary>

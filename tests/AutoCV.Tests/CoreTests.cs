@@ -182,6 +182,34 @@ public class WriterValidationTests
         Assert.Contains("job@acme.dk", msg);
         Assert.Contains("uopfordret", msg);
     }
+
+    [Fact]
+    public void Web_form_application_needs_no_recipient_but_may_not_invent_one()
+    {
+        Assert.Null(ApplicationWriter.Validate(App(to: ""), []));
+        Assert.NotNull(ApplicationWriter.Validate(App(to: "hr@acme.dk"), []));
+        var msg = Prompts.BuildCompanyMessage(new Company { Name = "Firma", Source = "test", ApplyUrl = "https://job.example/elev" }, []);
+        Assert.Contains("webformular (https://job.example/elev)", msg);
+    }
+}
+
+public class WebFormTests
+{
+    [Fact]
+    public async Task Web_form_company_without_email_stays_in_the_writing_queue()
+    {
+        var c = new Company { Name = "Acme", Source = "test", Status = CompanyStatus.Enriched, ApplyUrl = "https://job.example/elev" };
+        Assert.True(await Pipeline.RemoveUndeliverableAsync(c, new MailDomainCheck((_, _) => Task.FromResult<bool?>(true)), default));
+        Assert.Equal(CompanyStatus.Enriched, c.Status);
+    }
+
+    [Fact]
+    public async Task Company_without_email_or_web_form_becomes_NoEmail_instead_of_an_error()
+    {
+        var c = new Company { Name = "Acme", Source = "test", Status = CompanyStatus.Enriched };
+        Assert.False(await Pipeline.RemoveUndeliverableAsync(c, new MailDomainCheck((_, _) => Task.FromResult<bool?>(true)), default));
+        Assert.Equal(CompanyStatus.NoEmail, c.Status);
+    }
 }
 
 public class PipelineTests
@@ -200,6 +228,20 @@ public class PipelineTests
         var a = new Company { Name = "A", Source = "cvr" };
         var b = new Company { Name = "B", Source = "laerepladsen", ApprovedTrainingPlace = true, TechSignals = "C#, .NET" };
         Assert.True(Pipeline.Priority(b) > Pipeline.Priority(a));
+    }
+
+    [Fact]
+    public void Places_that_trained_programming_apprentices_before_come_first()
+    {
+        const string sig = "lærepladsen.dk: godkendt lærested for datatekniker (programmering)";
+        var never = new Company { Name = "A", Source = "laerepladsen", ApprovedTrainingPlace = true,
+            HiringSignal = sig + ", 2 godkendte pladser, 2 lærling(e) i gang, ingen programmeringslærlinge de seneste 5 år" };
+        var trained = new Company { Name = "B", Source = "laerepladsen", ApprovedTrainingPlace = true,
+            HiringSignal = sig + ", 2 godkendte pladser, 2 lærling(e) i gang, har haft 2 programmeringslærling(e) de seneste år" };
+        var trainedWithFreePlaces = new Company { Name = "C", Source = "laerepladsen", ApprovedTrainingPlace = true,
+            HiringSignal = sig + ", 7 godkendte pladser, 0 lærling(e) i gang, har haft 3 programmeringslærling(e) de seneste år" };
+        Assert.True(Pipeline.Priority(trained) > Pipeline.Priority(never));
+        Assert.True(Pipeline.Priority(trainedWithFreePlaces) > Pipeline.Priority(trained));
     }
 
     [Fact]
@@ -254,6 +296,25 @@ public class MailTests
             new OutgoingMail("job@acme.dk", null, "Emne", "Tekst", [new AutoCV.Documents.Attachment("cv.pdf", [1, 2, 3])]));
         Assert.Equal("job@acme.dk", msg.To.Mailboxes.Single().Address);
         Assert.Equal("Emne", msg.Subject);
+    }
+
+    [Fact]
+    public void Reply_lands_in_their_thread_with_cc()
+    {
+        var msg = MailSender.Build(new MailOptions { FromAddress = "me@gmail.com" },
+            new OutgoingMail("dev@acme.dk", null, "Re: Emne", "Tekst", [], ["chef@acme.dk"], "<deres@acme.dk>", ["min@gmail.com", "<deres@acme.dk>"]));
+        Assert.Equal("chef@acme.dk", msg.Cc.Mailboxes.Single().Address);
+        Assert.Equal("deres@acme.dk", msg.InReplyTo);
+        Assert.Equal(["min@gmail.com", "deres@acme.dk"], msg.References.ToArray());
+    }
+
+    [Fact]
+    public void Test_mode_never_puts_real_people_on_cc()
+    {
+        var msg = MailSender.Build(new MailOptions { FromAddress = "me@gmail.com", TestRecipient = "me@gmail.com" },
+            new OutgoingMail("dev@acme.dk", null, "Re: Emne", "Tekst", [], ["chef@acme.dk"]));
+        Assert.Empty(msg.Cc);
+        Assert.Equal("me@gmail.com", msg.To.Mailboxes.Single().Address);
     }
 }
 
@@ -394,6 +455,53 @@ public class InboxTextTests
         Assert.StartsWith("[01.12] Super fint", merged);
         Assert.Contains("Vi tager desværre ikke elever.", merged);
     }
+
+    [Fact]
+    public void Auto_reply_is_reported_only_once()
+    {
+        var app = new Application { ToEmail = "job@acme.dk", Subject = "s", Body = "b" };
+        var received = new DateTime(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
+        Assert.True(InboxChecker.RegisterAutoReply(app, received));
+        Assert.False(InboxChecker.RegisterAutoReply(app, received));           // næste tjek: samme autosvar
+        Assert.True(InboxChecker.RegisterAutoReply(app, received.AddDays(1))); // et nyt autosvar senere
+    }
+}
+
+public class StateEmployerTests
+{
+    [Theory]
+    [InlineData("Eksempelstyrelsen")]
+    [InlineData("Styrelsen for Eksempler")]
+    [InlineData("Eksempelministeriet")]
+    [InlineData("Statens Eksempelinstitut")]
+    [InlineData("Forsvarets Eksempeltjeneste")]
+    [InlineData("Flådestation Eksempel")]
+    [InlineData("Rigspolitiet")]
+    [InlineData("Eksempelby Politi")]
+    [InlineData("Eksempel Universitet")]
+    [InlineData("IT-Universitetet i Eksempelby")]
+    public void State_employers_get_no_unsolicited_application(string name)
+    {
+        var c = new Company { Name = name, Source = "test" };
+        Assert.True(StateEmployer.SkipUnsolicited(c));
+        c.JobAdUrl = "https://job.example/opslag";
+        Assert.False(StateEmployer.SkipUnsolicited(c)); // et opslag kan stadig besvares
+    }
+
+    [Theory]
+    [InlineData("Politikens Eksempel A/S")]
+    [InlineData("Eksempel Bestyrelsesservice ApS")]
+    [InlineData("Eksempel Kommune")]
+    [InlineData("Region Eksempel")]
+    [InlineData("Eksempel Universitetshospital")]
+    [InlineData("Staten og Kommunernes Eksempel A/S")]
+    [InlineData("Acme Software ApS")]
+    public void Companies_municipalities_and_regions_are_not_state(string name) =>
+        Assert.False(StateEmployer.IsMatch(new Company { Name = name, Source = "test" }));
+
+    [Fact]
+    public void Military_domain_counts_even_with_a_plain_name() =>
+        Assert.True(StateEmployer.IsMatch(new Company { Name = "Eksempel Station", Source = "test", Domain = "mil.dk" }));
 }
 
 public class NeverRecipientTests

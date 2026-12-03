@@ -4,8 +4,12 @@ using MimeKit;
 
 namespace AutoCV.Sending;
 
-/// <summary>En mail med vedhæftede filer (fx skræddersyet CV + ansøgning).</summary>
-public sealed record OutgoingMail(string To, string? ToName, string Subject, string Body, IReadOnlyList<AutoCV.Documents.Attachment> Attachments);
+/// <summary>
+/// En mail med vedhæftede filer (fx skræddersyet CV + ansøgning). Med InReplyTo/References lander den
+/// i samme tråd som en mail fra virksomheden. Cc bruges kun til rigtige modtagere, aldrig i testtilstand.
+/// </summary>
+public sealed record OutgoingMail(string To, string? ToName, string Subject, string Body, IReadOnlyList<AutoCV.Documents.Attachment> Attachments,
+    IReadOnlyList<string>? Cc = null, string? InReplyTo = null, IReadOnlyList<string>? References = null);
 
 /// <summary>Sender via Gmail SMTP med App Password. Én forbindelse genbruges til hele batchen.</summary>
 public sealed class MailSender(MailOptions opts) : IAsyncDisposable
@@ -21,6 +25,14 @@ public sealed class MailSender(MailOptions opts) : IAsyncDisposable
         msg.Subject = string.IsNullOrWhiteSpace(opts.TestRecipient) ? mail.Subject : $"[TEST → {mail.To}] {mail.Subject}";
         msg.MessageId = MimeKit.Utils.MimeUtils.GenerateMessageId(opts.FromAddress.Split('@').Last());
         msg.Date = DateTimeOffset.Now;
+        // I testtilstand går alt kun til dig selv, så ingen rigtige personer må stå på Cc
+        if (string.IsNullOrWhiteSpace(opts.TestRecipient))
+            foreach (var cc in mail.Cc ?? []) msg.Cc.Add(MailboxAddress.Parse(cc));
+        if (!string.IsNullOrWhiteSpace(mail.InReplyTo))
+        {
+            msg.InReplyTo = mail.InReplyTo.Trim('<', '>');
+            foreach (var r in mail.References ?? [mail.InReplyTo]) msg.References.Add(r.Trim('<', '>'));
+        }
 
         var builder = new BodyBuilder { TextBody = mail.Body };
         // Enkel HTML-version med samme indhold (ingen tracking, ingen billeder) – godt for spamfiltre.

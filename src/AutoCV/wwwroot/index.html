@@ -221,6 +221,7 @@ function metaHtml(a) {
     <h3>${esc(c.name)} ${scoreBadge(c.fitScore)}</h3>
     ${c.approvedTrainingPlace ? '<span class="tag">Godkendt lærested</span>' : ''}
     ${c.jobAdUrl ? `<span class="tag job"><a href="${esc(c.jobAdUrl)}" target="_blank">Jobopslag</a></span>` : '<span class="tag">Uopfordret</span>'}
+    ${c.applyUrl ? `<span class="tag job"><a href="${esc(c.applyUrl)}" target="_blank">Søges via webformular ↗</a></span>` : ''}
     <span class="tag">${esc(c.source)}</span>
     <p>${c.website ? `<a href="${esc(c.website)}" target="_blank">${esc(c.website)}</a><br>` : ''}${esc(c.city ?? '')} ${c.phone ? '· ☎ ' + esc(c.phone) : ''}</p>
     <p><b>AI:</b> ${esc(c.fitReason ?? '')}</p>
@@ -235,13 +236,15 @@ async function loadReview() {
     <div class="card app" id="app${a.id}">
       ${metaHtml(a)}
       <div>
+        ${a.company.applyUrl ? `
+        <div class="row"><span class="muted">Til</span><span><b>Webformular:</b> sendes ikke på mail. Når den er godkendt, uploader du CV og ansøgning under <i>Godkendt</i>, og teksten nedenfor kan bruges i formularens motivationsfelt.</span></div>` : `
         <div class="row"><span class="muted">Til</span>
-          <select id="to${a.id}">${[...new Set([a.toEmail, ...a.company.emails])].map(e => `<option ${e === a.toEmail ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></div>
+          <select id="to${a.id}">${[...new Set([a.toEmail, ...a.company.emails])].map(e => `<option ${e === a.toEmail ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></div>`}
         <div class="row"><span class="muted">Emne</span><input type="text" id="subj${a.id}" value="${esc(a.subject)}"></div>
         <textarea id="body${a.id}" style="min-height:220px">${esc(a.body)}</textarea>
         ${a.hasDocs ? `
         <div class="docs">
-          <b>Vedhæftes:</b>
+          <b>${a.company.applyUrl ? 'Upload disse:' : 'Vedhæftes:'}</b>
           <a class="btn ghost" target="_blank" href="/api/applications/${a.id}/cv.pdf">📄 Skræddersyet CV</a>
           <a class="btn ghost" target="_blank" href="/api/applications/${a.id}/letter.pdf">📄 Ansøgning</a>
           <details>
@@ -287,7 +290,7 @@ async function approveMany() {
 function simpleList(list, extra) {
   return list.length ? `<table><tr><th>Virksomhed</th><th>Til</th><th>Emne</th><th>Status</th><th></th></tr>${list.map(a => `
     <tr><td><b>${esc(a.company.name)}</b><br><span class="muted">${esc(a.company.city ?? '')} ${a.company.phone ? '☎ ' + esc(a.company.phone) : ''}</span></td>
-    <td>${esc(a.toEmail)}</td><td>${esc(a.subject)}${a.replySnippet ? `<br><i class="muted">"${esc(a.replySnippet)}"</i>` : ''}${a.error ? `<br><span style="color:var(--bad)">${esc(a.error)}</span>` : ''}</td>
+    <td>${a.company.applyUrl ? `<a href="${esc(a.company.applyUrl)}" target="_blank">webformular ↗</a>` : esc(a.toEmail)}</td><td>${esc(a.subject)}${a.replySnippet ? `<br><i class="muted">"${esc(a.replySnippet)}"</i>` : ''}${a.error ? `<br><span style="color:var(--bad)">${esc(a.error)}</span>` : ''}</td>
     <td>${esc(a.company.status)}${a.sentAt ? '<br><span class="muted">' + new Date(a.sentAt).toLocaleString('da-DK') + '</span>' : ''}${a.testSends ? `<br><span class="muted">${a.testSends} test</span>` : ''}</td>
     <td>${extra ? extra(a) : ''}</td></tr>`).join('')}</table>` : '<div class="card muted">Tom.</div>';
 }
@@ -299,7 +302,25 @@ async function toggleTest() {
 async function loadApproved() {
   const list = await api('/api/applications?status=Approved');
   $('#approvedInfo').textContent = `${list.length} i køen`;
-  $('#approvedList').innerHTML = simpleList(list, a => `<button class="btn ghost" onclick="post('/api/applications/${a.id}/unapprove').then(loadApproved)">Fortryd</button>`);
+  $('#approvedList').innerHTML = simpleList(list, a => (a.company.applyUrl ? `
+    <div class="muted" style="font-size:12px;margin-bottom:4px">Sendes ikke på mail. Upload selv:</div>
+    <a class="btn" target="_blank" href="${esc(a.company.applyUrl)}">1. Åbn formularen ↗</a>
+    <a class="btn ghost" target="_blank" href="/api/applications/${a.id}/cv.pdf">📄 CV</a>
+    <a class="btn ghost" target="_blank" href="/api/applications/${a.id}/letter.pdf">📄 Ansøgning</a>
+    <details><summary class="muted">tekst til motivationsfeltet</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(a.body)}</pre></details>
+    <button class="btn" onclick="markApplied(${a.id})">2. ✓ Markér som søgt</button> ` : '') +
+    `<button class="btn ghost" onclick="post('/api/applications/${a.id}/unapprove').then(loadApproved)">Fortryd</button>`);
+}
+async function markApplied(id) {
+  if (!confirm('Har du sendt ansøgningen i virksomhedens formular?')) return;
+  await post(`/api/applications/${id}/applied`); loadApproved(); refreshStats();
+}
+async function setApplyUrl(id, name) {
+  const url = prompt(`Webformular for ${name}\n\nIndsæt linket til opslaget eller siden for uopfordrede ansøgninger:`);
+  if (!url) return;
+  const jobAd = confirm('Er det et konkret jobopslag?\n\nOK = opslag (AutoCV henter opslagets tekst og svarer på kravene)\nAnnuller = side til uopfordrede ansøgninger');
+  const r = await api(`/api/companies/${id}/applyurl`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ url, jobAd }) });
+  alert(r.message + '\n\nKør "Skriv ansøgninger" for at få den skrevet.'); loadCompanies();
 }
 async function loadSent() { $('#sentList').innerHTML = simpleList([...(await api('/api/applications?status=Sent')), ...(await api('/api/applications?status=Bounced'))]); }
 async function loadReplies() { $('#repliesList').innerHTML = simpleList(await api('/api/replies'), a => `<button class="btn bad" onclick="post('/api/applications/${a.id}/donotcontact').then(loadReplies)">Nej tak → aldrig igen</button>`); }
@@ -322,7 +343,8 @@ async function loadCompanies() {
       ${c.fitReason ? `<br><span class="muted">${scoreBadge(c.fitScore)} ${esc(c.fitReason)}</span>` : ''}</td>
     <td>${esc(c.source)}</td><td>${c.emails.map(esc).join('<br>')}</td>
     <td>${esc(c.status)}<br><span class="muted">${esc(c.statusNote ?? '')}</span></td>
-    <td><button class="btn ghost" onclick="post('/api/companies/${c.id}/requeue').then(loadCompanies)">Kør igen</button></td></tr>`).join('')}</table>`;
+    <td><button class="btn ghost" onclick="post('/api/companies/${c.id}/requeue').then(loadCompanies)">Kør igen</button>
+      <button class="btn ghost" title="Opslag eller side til uopfordrede ansøgninger" onclick="setApplyUrl(${c.id}, '${esc(c.name).replace(/'/g, "\\'")}')">Søg via webformular</button></td></tr>`).join('')}</table>`;
 }
 
 function refreshTab() {

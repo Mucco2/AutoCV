@@ -163,22 +163,71 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
     /// <summary>
     /// Fjerner kandidat-adresser på domæner, der ikke kan modtage mail (fx en stavefejl i lærepladsen.dk's kontaktdata).
-    /// Returnerer false og sætter status NoEmail, hvis der ikke er nogen brugbar adresse tilbage.
+    /// Returnerer false og sætter status NoEmail, hvis der ikke er nogen brugbar adresse tilbage
+    /// (medmindre ansøgningen skal ind via en webformular, som ikke kræver en e-mail).
     /// </summary>
     public static async Task<bool> RemoveUndeliverableAsync(Company c, MailDomainCheck dns, CancellationToken ct)
     {
         var dead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in CandidateEmails(c))
             if (await dns.CanReceiveAsync(e, ct) == false) dead.Add(e);
-        if (dead.Count == 0) return true;
 
-        if (c.SourceContactEmail is { } src && dead.Contains(src)) c.SourceContactEmail = null;
-        if (!string.IsNullOrWhiteSpace(c.FoundEmails))
-            c.FoundEmails = string.Join(",", c.FoundEmails.Split(',', StringSplitOptions.RemoveEmptyEntries).Where(e => !dead.Contains(e.Trim())));
-        c.StatusNote = $"Domænet kan ikke modtage mail (findes ikke eller har ingen mailserver): {string.Join(", ", dead)}";
-        if (CandidateEmails(c).Count > 0) return true;
+        if (dead.Count > 0)
+        {
+            if (c.SourceContactEmail is { } src && dead.Contains(src)) c.SourceContactEmail = null;
+            if (!string.IsNullOrWhiteSpace(c.FoundEmails))
+                c.FoundEmails = string.Join(",", c.FoundEmails.Split(',', StringSplitOptions.RemoveEmptyEntries).Where(e => !dead.Contains(e.Trim())));
+            c.StatusNote = $"Domænet kan ikke modtage mail (findes ikke eller har ingen mailserver): {string.Join(", ", dead)}";
+        }
+        if (CandidateEmails(c).Count > 0 || c.ApplyUrl is not null) return true;
         c.Status = CompanyStatus.NoEmail;
+        c.StatusNote ??= "Ingen brugbar e-mail";
         return false;
+    }
+
+    /// <summary>
+    /// Sætter en virksomhed op til at søge via en webformular. Er det et opslag (jobAd), hentes opslagets tekst,
+    /// så ansøgningen svarer på kravene. Ellers er det en side til uopfordrede ansøgninger. Mangler hjemmesidens
+    /// tekst, hentes den også. Virksomheden kommer derefter i skrive-køen. Et udkast, der ikke er sendt, skrives om.
+    /// </summary>
+    public async Task<string> SetApplyUrlAsync(int companyId, string url, bool jobAd, string? website, CancellationToken ct)
+    {
+        // Hele adressen (med sti) bevares: Domains.ToUrl ville skære den ned til forsiden
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var parsed) || parsed.Scheme is not ("http" or "https"))
+            return "Ugyldig adresse (skal starte med https://): " + url;
+        var applyUrl = parsed.ToString();
+        await using var db = OpenDb();
+        var c = await db.Companies.Include(x => x.Application).FirstOrDefaultAsync(x => x.Id == companyId, ct);
+        if (c is null) return $"Virksomhed {companyId} findes ikke";
+        if (c.Application?.SentAt is not null) return $"{c.Name} er allerede søgt";
+        if (c.Status == CompanyStatus.DoNotContact) return $"{c.Name} er markeret \"kontakt aldrig\"";
+
+        var crawler = new WebsiteCrawler(http, opts.Crawl.MaxPagesPerSite, opts.Crawl.DelayMsBetweenPages);
+        c.ApplyUrl = applyUrl;
+        if (!string.IsNullOrWhiteSpace(website)) { c.Website = Domains.ToUrl(website) ?? website; c.Domain = Domains.Normalize(c.Website); }
+        string result = $"{c.Name}: søges via {applyUrl}";
+        if (jobAd)
+        {
+            c.JobAdUrl = applyUrl;
+            var adText = await crawler.FetchPageTextAsync(applyUrl, ct);
+            if (adText is not null) { c.JobAdText = adText; result += $" (opslagets tekst hentet: {adText.Length} tegn)"; }
+            else result += " (opslagets tekst kunne ikke hentes; AI'en skriver ud fra hjemmesiden)";
+        }
+        if (string.IsNullOrWhiteSpace(c.WebsiteText) && c.Website is not null)
+        {
+            var crawl = await crawler.CrawlAsync(c.Website, ct);
+            if (crawl.Text.Length > 0)
+            {
+                c.WebsiteText = crawl.Text;
+                c.TechSignals = string.Join(", ", crawl.TechSignals);
+                if (string.IsNullOrWhiteSpace(c.FoundEmails)) c.FoundEmails = string.Join(",", crawl.Emails);
+            }
+        }
+        if (c.Application is { SentAt: null } draft) db.Applications.Remove(draft);
+        c.Status = CompanyStatus.Enriched;
+        c.StatusNote = jobAd ? "Søges via opslagets webformular" : "Søges via hjemmesidens formular";
+        await db.SaveChangesAsync(ct);
+        return result;
     }
 
     /// <summary>Hvem skal have en ansøgning først.</summary>
@@ -187,7 +236,13 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         int p = 0;
         if (c.JobAdUrl is not null) p += 60;
         if (c.ApprovedTrainingPlace) p += 40;
-        var signals = (c.TechSignals ?? "") + " " + (c.HiringSignal ?? "");
+        // Har uddannet programmeringslærlinge før (lærepladsen.dk): de ved, hvad en elev kræver, og er de bedste bud
+        var hs = c.HiringSignal ?? "";
+        if (System.Text.RegularExpressions.Regex.IsMatch(hs, @"har haft [1-9]\d* programmeringslærling")) p += 25;
+        // Godkendt til flere pladser, end der er lærlinge i gang
+        if (System.Text.RegularExpressions.Regex.Match(hs, @"(\d+) godkendte pladser, (\d+) lærling") is { Success: true } free
+            && int.Parse(free.Groups[1].Value) > int.Parse(free.Groups[2].Value)) p += 10;
+        var signals = (c.TechSignals ?? "") + " " + hs;
         if (signals.Contains("C#") || signals.Contains(".NET")) p += 20;
         if (signals.Contains("Azure") || signals.Contains("DevOps") || signals.Contains("Docker")) p += 5;
         if (signals.Contains("nævner elever")) p += 10;
@@ -253,7 +308,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
                     OutputTokens = outcome.OutputTokens,
                 });
                 drafted++;
-                log($"  ✓ {c.Name} ({r.FitScore}/10) → {r.RecipientEmail}");
+                log($"  ✓ {c.Name} ({r.FitScore}/10) → {(c.ApplyUrl is not null ? "webformular (du uploader selv)" : r.RecipientEmail)}");
             }
         }
 
@@ -267,6 +322,14 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
             foreach (var c in ordered)
             {
                 if (picked.Count >= limit) break;
+                // Styrelser m.fl. må kun ansætte via opslag (to styrelser har svaret netop det), så spar ansøgningen
+                if (StateEmployer.SkipUnsolicited(c))
+                {
+                    c.Status = CompanyStatus.Skipped;
+                    c.StatusNote = StateEmployer.Note;
+                    log($"  – {c.Name}: {c.StatusNote}");
+                    continue;
+                }
                 if (await RemoveUndeliverableAsync(c, mailDns, ct)) picked.Add(c);
                 else log($"  – {c.Name}: {c.StatusNote}");
             }
@@ -383,13 +446,15 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
         await using var db = OpenDb();
         var todayUtc = DateTime.Today.ToUniversalTime();
-        int sentToday = await db.Applications.CountAsync(a => a.SentAt >= todayUtc || a.FollowUpSentAt >= todayUtc, ct);
+        // Kun mails tæller mod Gmail-grænsen; ansøgninger via webformular går ikke gennem Gmail
+        int sentToday = await db.Applications.CountAsync(a => (a.SentAt >= todayUtc && a.Company.ApplyUrl == null) || a.FollowUpSentAt >= todayUtc, ct);
         int budget = testMode ? Math.Min(max, 3) : Math.Min(max, m.DailyLimit - sentToday);
         if (budget <= 0) { log($"Dagens grænse på {m.DailyLimit} er nået ({sentToday} sendt i dag)."); return 0; }
 
         // Lidt ekstra i køen, så en ansøgning, der springes over, bliver erstattet af den næste.
+        // Ansøgninger til en webformular sendes aldrig på mail: dem uploader du selv
         var queue = await db.Applications.Include(a => a.Company)
-            .Where(a => a.Company.Status == CompanyStatus.Approved && a.SentAt == null)
+            .Where(a => a.Company.Status == CompanyStatus.Approved && a.SentAt == null && a.Company.ApplyUrl == null)
             .OrderBy(a => a.ApprovedAt).Take(testMode ? budget : budget + 10).ToListAsync(ct);
         if (queue.Count == 0) { log("Ingen godkendte ansøgninger i køen."); return 0; }
         int planned = Math.Min(budget, queue.Count);
@@ -507,6 +572,83 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
                 break;
             }
         }
+        return sent;
+    }
+
+    // ---------------------------------------------------------------- svar på virksomhedernes svar
+
+    /// <summary>
+    /// Et svar på en virksomheds svar. App = ansøgningens id. InReplyTo = Message-ID på deres mail (så svaret
+    /// lander i samme tråd; ellers svares på din egen ansøgning). Attach = vedhæft CV og ansøgning igen,
+    /// fx når de beder dig sende den til en anden adresse. Quote = deres mail, citeret under signaturen,
+    /// så en ny modtager kan se, hvem der sendte dig videre.
+    /// </summary>
+    public sealed record ReplyDraft(int App, string To, string Body, string? InReplyTo = null, string? Subject = null,
+        List<string>? Cc = null, bool Attach = false, string? Quote = null);
+
+    /// <summary>
+    /// Sender dine svar fra en JSON-fil (ligger i data/, så teksterne bliver på din computer). Signaturen fra
+    /// cv.json sættes under hvert svar. Med dryRun vises svarene kun.
+    /// </summary>
+    public async Task<int> SendRepliesAsync(string file, bool dryRun, Action<string> log, CancellationToken ct)
+    {
+        if (DemoMode) { log("Demo-tilstand: afsendelse er slået fra (opdigtede data)."); return 0; }
+        if (SendReadinessProblem() is { } problem) { log("Kan ikke sende: " + problem); return 0; }
+        if (!File.Exists(file)) { log("Filen findes ikke: " + file); return 0; }
+        var drafts = System.Text.Json.JsonSerializer.Deserialize<List<ReplyDraft>>(await File.ReadAllTextAsync(file, ct),
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)) ?? [];
+        bool testMode = !string.IsNullOrWhiteSpace(opts.Mail.TestRecipient);
+        if (testMode && !dryRun) log($"TESTTILSTAND: svarene går til {opts.Mail.TestRecipient}, ikke til virksomhederne.");
+
+        await using var db = OpenDb();
+        await using var sender = new MailSender(opts.Mail);
+        int sent = 0;
+        for (int i = 0; i < drafts.Count; i++)
+        {
+            var d = drafts[i];
+            var app = await db.Applications.Include(a => a.Company).FirstOrDefaultAsync(a => a.Id == d.App, ct);
+            if (app?.SentAt is null) { log($"  ! Ansøgning {d.App} findes ikke eller er ikke sendt: springes over"); continue; }
+
+            var subject = d.Subject ?? (app.Subject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? app.Subject : "Re: " + app.Subject);
+            var refs = new[] { app.MessageId, d.InReplyTo }.Where(r => !string.IsNullOrWhiteSpace(r))
+                .Select(r => r!.Trim('<', '>')).Distinct().ToList();
+            var body = d.Body.Replace("\r\n", "\n").TrimEnd() + "\n" + Signature;
+            if (!string.IsNullOrWhiteSpace(d.Quote))
+            {
+                var q = d.Quote.Replace("\r\n", "\n").Trim().Split('\n');
+                body += "\n\n" + q[0] + "\n" + string.Join("\n", q.Skip(1).Select(l => "> " + l));
+            }
+            var attachments = d.Attach ? docs.AttachmentsFor(app) : [];
+            log($"--- {app.Company.Name} → {d.To}{(d.Cc is { Count: > 0 } ? " (cc " + string.Join(", ", d.Cc) + ")" : "")}" +
+                $"{(attachments.Count > 0 ? $" + {attachments.Count} vedhæftninger" : "")}\n    Emne: {subject}");
+            if (dryRun) { log("    " + body.Replace("\n", "\n    ")); continue; }
+
+            try
+            {
+                await sender.SendAsync(new OutgoingMail(d.To, null, subject, body, attachments, d.Cc, refs.LastOrDefault(), refs), ct);
+                if (!testMode)
+                {
+                    var note = $"Du svarede {DateTime.Now:dd.MM}";
+                    app.Company.StatusNote = string.IsNullOrWhiteSpace(app.Company.StatusNote) ? note : app.Company.StatusNote + "; " + note;
+                }
+                await db.SaveChangesAsync(ct);
+                sent++;
+                log($"  ✓ sendt{(testMode ? " [test]" : "")}");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log($"  ! Stopper: {app.Company.Name}: {ex.GetType().Name}: {ex.Message}");
+                break; // stop ved første fejl (Gmail-grænse, login osv.)
+            }
+
+            if (i < drafts.Count - 1)
+            {
+                var delay = testMode ? 3 : Random.Shared.Next(opts.Mail.MinDelaySeconds, opts.Mail.MaxDelaySeconds + 1);
+                log($"    venter {delay} s …");
+                await Task.Delay(TimeSpan.FromSeconds(delay), ct);
+            }
+        }
+        log($"Svar sendt: {sent}");
         return sent;
     }
 

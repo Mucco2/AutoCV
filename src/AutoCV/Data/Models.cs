@@ -61,6 +61,11 @@ public class Company
     public string? WebsiteText { get; set; }      // udtræk af hjemmesidens tekst
     public string? TechSignals { get; set; }      // fx "C#, .NET, Azure"
     public bool NoUnsolicited { get; set; }       // hjemmesiden siger "ingen uopfordrede ansøgninger"
+    /// <summary>
+    /// Ansøgningen indsendes via denne webformular (et opslag eller en "uopfordret ansøgning"-side), ikke på mail.
+    /// AutoCV skriver og skræddersyr den som altid, men sender den aldrig: du uploader PDF'erne og trykker "Markér som søgt".
+    /// </summary>
+    public string? ApplyUrl { get; set; }
 
     public CompanyStatus Status { get; set; } = CompanyStatus.New;
     public string? StatusNote { get; set; }
@@ -102,6 +107,8 @@ public class Application
 
     public DateTime? RepliedAt { get; set; }
     public string? ReplySnippet { get; set; }
+    /// <summary>Seneste autosvar ("vi har modtaget din mail"), så det kun vises én gang i indbakke-tjekket.</summary>
+    public DateTime? AutoReplyAt { get; set; }
     public DateTime? FollowUpDue { get; set; }
     public DateTime? FollowUpSentAt { get; set; }
     public string? FollowUpMessageId { get; set; }

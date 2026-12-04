@@ -465,6 +465,40 @@ public class InboxTextTests
         Assert.False(InboxChecker.RegisterAutoReply(app, received));           // næste tjek: samme autosvar
         Assert.True(InboxChecker.RegisterAutoReply(app, received.AddDays(1))); // et nyt autosvar senere
     }
+
+    [Fact]
+    public async Task Dropped_connection_reconnects_and_retries_the_same_call()
+    {
+        int calls = 0, reconnects = 0;
+        var result = await InboxChecker.RetryAsync(
+            () => ++calls == 1 ? throw new IOException("10054") : Task.FromResult("mail"),
+            () => { reconnects++; return Task.CompletedTask; }, TimeSpan.Zero, CancellationToken.None);
+        Assert.Equal("mail", result);
+        Assert.Equal((2, 1), (calls, reconnects));
+    }
+
+    [Fact]
+    public async Task Retry_gives_up_after_three_attempts_and_never_retries_other_errors()
+    {
+        int calls = 0;
+        await Assert.ThrowsAsync<IOException>(() => InboxChecker.RetryAsync<string>(
+            () => { calls++; throw new IOException("død"); }, () => Task.CompletedTask, TimeSpan.Zero, CancellationToken.None));
+        Assert.Equal(3, calls);
+
+        calls = 0;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => InboxChecker.RetryAsync<string>(
+            () => { calls++; throw new InvalidOperationException("forkert adgangskode"); }, () => Task.CompletedTask, TimeSpan.Zero, CancellationToken.None));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void Signature_images_are_removed_but_links_in_the_text_stay()
+    {
+        var text = "Hold øje HER<https://example.com/ledige-stillinger> Hilsen hr@acme.dk<mailto:hr@acme.dk> "
+                 + "[cid:image001.png@01DD8329.26F7E160] [cid:image002.png@01DD8329]<https://www.acme.dk/>";
+        var clean = Text.Squash(InboxChecker.StripMailNoise(text));
+        Assert.Equal("Hold øje HER<https://example.com/ledige-stillinger> Hilsen hr@acme.dk", clean);
+    }
 }
 
 public class StateEmployerTests

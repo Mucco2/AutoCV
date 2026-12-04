@@ -37,21 +37,28 @@ public sealed partial class InboxChecker(MailOptions opts)
         var lines = new List<string>();
 
         using var imap = new ImapClient();
-        await imap.ConnectAsync(opts.ImapHost, opts.ImapPort, SecureSocketOptions.SslOnConnect, ct);
-        await imap.AuthenticateAsync(opts.FromAddress, opts.AppPassword.Replace(" ", ""), ct);
-        var inbox = imap.Inbox;
-        await inbox.OpenAsync(FolderAccess.ReadOnly, ct);
+        IMailFolder inbox = null!;
+        async Task OpenAsync()
+        {
+            if (imap.IsConnected) { try { await imap.DisconnectAsync(false, ct); } catch (Exception) { /* forbindelsen er allerede død */ } }
+            await imap.ConnectAsync(opts.ImapHost, opts.ImapPort, SecureSocketOptions.SslOnConnect, ct);
+            await imap.AuthenticateAsync(opts.FromAddress, opts.AppPassword.Replace(" ", ""), ct);
+            inbox = imap.Inbox;
+            await inbox.OpenAsync(FolderAccess.ReadOnly, ct);
+        }
+        await OpenAsync();
+        Task<T> Retry<T>(Func<Task<T>> call) => RetryAsync(call, OpenAsync, TimeSpan.FromSeconds(2), ct);
 
         // Svar kan tidligst komme efter første afsendelse, så der er ingen grund til at søge længere tilbage.
         var since = DateTime.Today.AddDays(-daysBack);
         if (sent.Count > 0 && sent.Min(a => a.SentAt!.Value).ToLocalTime().Date.AddDays(-1) is var firstSent && firstSent > since)
             since = firstSent;
-        var uids = await inbox.SearchAsync(SearchQuery.DeliveredAfter(since), ct);
+        var uids = await Retry(() => inbox.SearchAsync(SearchQuery.DeliveredAfter(since), ct));
 
         // Hent kun headers først. Hele mailen (med vedhæftninger) downloades kun for mulige svar og bounces.
         IList<IMessageSummary> summaries = uids.Count == 0
             ? new List<IMessageSummary>()
-            : await inbox.FetchAsync(uids, MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.References, ct);
+            : await Retry(() => inbox.FetchAsync(uids, MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.References, ct));
         foreach (var s in summaries)
         {
             var env = s.Envelope;
@@ -63,7 +70,7 @@ public sealed partial class InboxChecker(MailOptions opts)
                 || (Domains.EmailDomain(sFrom) is { } sd && byDomain.ContainsKey(sd));
             if (!maybeBounce && !maybeReply) continue;
 
-            var msg = await inbox.GetMessageAsync(s.UniqueId, ct);
+            var msg = await Retry(() => inbox.GetMessageAsync(s.UniqueId, ct));
             var from = msg.From.Mailboxes.FirstOrDefault()?.Address?.ToLowerInvariant() ?? "";
             var text = Text.FixCp1252(msg.TextBody ?? msg.HtmlBody ?? "");
 
@@ -97,7 +104,7 @@ public sealed partial class InboxChecker(MailOptions opts)
                 continue;
             }
 
-            match.ReplySnippet = MergeReply(Text.Squash(StripQuoted(text)), msg.Date.LocalDateTime, match.ReplySnippet, match.RepliedAt);
+            match.ReplySnippet = MergeReply(Text.Squash(StripMailNoise(StripQuoted(text))), msg.Date.LocalDateTime, match.ReplySnippet, match.RepliedAt);
             match.RepliedAt = msg.Date.UtcDateTime;
             // "Nej tak → aldrig igen" skal blive ved med at gælde, selv om firmaet skriver igen
             if (match.Company.Status != CompanyStatus.DoNotContact) match.Company.Status = CompanyStatus.Replied;
@@ -105,10 +112,36 @@ public sealed partial class InboxChecker(MailOptions opts)
             lines.Add($"SVAR    {match.Company.Name} ({from}): {Text.Truncate(match.ReplySnippet, 140)}");
         }
 
-        await imap.DisconnectAsync(true, ct);
+        // Gem først: en fejl ved afmelding må ikke koste de svar, der allerede er læst
         await db.SaveChangesAsync(ct);
+        try { await imap.DisconnectAsync(true, ct); } catch (Exception e) when (e is IOException or ImapProtocolException) { }
         return new(replies, bounces, autos, lines);
     }
+
+    /// <summary>
+    /// Gmail lukker nogle gange forbindelsen midt i et tjek (socket-fejl 10054). Så forbinder vi igen og
+    /// prøver samme kald, i alt op til 3 gange. Andre fejl (fx forkert adgangskode) stopper med det samme.
+    /// </summary>
+    public static async Task<T> RetryAsync<T>(Func<Task<T>> call, Func<Task> reconnect, TimeSpan delay, CancellationToken ct, int attempts = 3)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try { return await call(); }
+            catch (Exception e) when (attempt < attempts && !ct.IsCancellationRequested
+                && e is IOException or System.Net.Sockets.SocketException or ImapProtocolException)
+            {
+                await Task.Delay(delay * attempt, ct);
+                await reconnect();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Fjerner signaturbilleder ("[cid:image001.png@…]" og deres links) og "&lt;mailto:…&gt;" efter adresser.
+    /// Links i selve teksten (fx "HER&lt;https://…/ledige-stillinger&gt;") bevares, for de kan være svaret.
+    /// </summary>
+    public static string StripMailNoise(string text) =>
+        Regex.Replace(Regex.Replace(text, @"\[cid:[^\]]*\](<[^>]*>)?", ""), @"<mailto:[^>]*>", "");
 
     /// <summary>
     /// true første gang et autosvar ses. Tidspunktet gemmes, så samme autosvar ikke vises igen ved hvert tjek.

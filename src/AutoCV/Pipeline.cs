@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Anthropic;
 using AutoCV.Data;
 using AutoCV.Discovery;
@@ -238,9 +239,9 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         if (c.ApprovedTrainingPlace) p += 40;
         // Har uddannet programmeringslærlinge før (lærepladsen.dk): de ved, hvad en elev kræver, og er de bedste bud
         var hs = c.HiringSignal ?? "";
-        if (System.Text.RegularExpressions.Regex.IsMatch(hs, @"har haft [1-9]\d* programmeringslærling")) p += 25;
+        if (Regex.IsMatch(hs, @"har haft [1-9]\d* programmeringslærling")) p += 25;
         // Godkendt til flere pladser, end der er lærlinge i gang
-        if (System.Text.RegularExpressions.Regex.Match(hs, @"(\d+) godkendte pladser, (\d+) lærling") is { Success: true } free
+        if (Regex.Match(hs, @"(\d+) godkendte pladser, (\d+) lærling") is { Success: true } free
             && int.Parse(free.Groups[1].Value) > int.Parse(free.Groups[2].Value)) p += 10;
         var signals = (c.TechSignals ?? "") + " " + hs;
         if (signals.Contains("C#") || signals.Contains(".NET")) p += 20;
@@ -533,9 +534,20 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         ? cv.Name + "\n" + string.Join(" · ", cv.Contact.Where(c => c.StartsWith('+') || (c.Contains('.') && !c.Contains('@') && !c.Contains("linkedin") && !c.Contains("github.com"))).Take(2))
         : opts.Mail.FromName;
 
+    /// <summary>
+    /// Navnet, som ansøgningens emne brugte ("… søger læreplads hos Milestone Systems"), i stedet for det
+    /// registrerede navn ("MILESTONE SYSTEMS A/S"), så opfølgningen ikke starter med "Hej MILESTONE SYSTEMS A/S".
+    /// </summary>
+    public static string GreetingName(Application a)
+    {
+        if (a.ContactName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() is { } first) return first;
+        var m = Regex.Match(a.Subject, @"\shos\s+(.+?)\s*$");
+        return m.Success && m.Groups[1].Value.Length <= 40 ? m.Groups[1].Value : a.Company.Name;
+    }
+
     public static string FollowUpBody(Application a, string signature) =>
         $"""
-        Hej {a.ContactName?.Split(' ')[0] ?? a.Company.Name}
+        Hej {GreetingName(a)}
 
         Jeg skrev til jer d. {a.SentAt!.Value.ToLocalTime():d. MMMM} om en læreplads som datatekniker med speciale i programmering. Jeg er stadig meget interesseret og vil gerne høre, om I har tid til en kort snak. Jeg viser også gerne noget af min kode.
 

@@ -18,7 +18,9 @@ public static partial class StateEmployer
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NameRx();
 
-    private static readonly string[] StateDomains = ["mil.dk", "forsvaret.dk", "politi.dk", "domstol.dk", "ft.dk"];
+    // Universiteterne står tit med forkortede navne på lærepladsen.dk (forkortelse, afdeling og by), så domænet er det sikre tegn
+    private static readonly string[] StateDomains = ["mil.dk", "forsvaret.dk", "politi.dk", "domstol.dk", "ft.dk",
+        "ku.dk", "dtu.dk", "au.dk", "sdu.dk", "aau.dk", "ruc.dk", "cbs.dk", "itu.dk"];
 
     public static bool IsMatch(Company c) =>
         NameRx().IsMatch(c.Name)

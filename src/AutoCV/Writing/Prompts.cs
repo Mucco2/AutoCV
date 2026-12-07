@@ -126,6 +126,12 @@ public static class Prompts
         if (candidateEmails.Count == 0) sb.AppendLine("(ingen)");
         foreach (var e in candidateEmails) sb.AppendLine(e);
         sb.AppendLine("</fundne_emails>");
+        // Adressen på lærepladsen.dk har virksomheden selv opgivet som kontakt for lærepladsen. Uden den oplysning
+        // gætter Claude på, at fx "csr@" er en forkert adresse, og beder om at få mailen sendt videre.
+        if (c.Source == "laerepladsen" && c.SourceContactEmail is { } own
+            && candidateEmails.Contains(own, StringComparer.OrdinalIgnoreCase))
+            sb.AppendLine($"{own} er den kontakt, virksomheden selv har opgivet for lærepladsen på lærepladsen.dk. " +
+                "Vælg den som modtager, og bed ikke om at få mailen sendt videre: den er allerede den rette.");
         sb.AppendLine("Svar som JSON efter skemaet.");
         return sb.ToString();
     }

@@ -191,6 +191,17 @@ public class WriterValidationTests
         var msg = Prompts.BuildCompanyMessage(new Company { Name = "Firma", Source = "test", ApplyUrl = "https://job.example/elev" }, []);
         Assert.Contains("webformular (https://job.example/elev)", msg);
     }
+
+    [Fact]
+    public void Contact_given_on_laerepladsen_is_marked_as_the_right_one()
+    {
+        var c = new Company { Name = "Firma", Source = "laerepladsen", SourceContactEmail = "csr@acme.dk" };
+        Assert.Contains("csr@acme.dk er den kontakt, virksomheden selv har opgivet", Prompts.BuildCompanyMessage(c, ["csr@acme.dk", "info@acme.dk"]));
+        // fjernet som død adresse, eller fra en anden kilde (fx CVR's generelle e-mail): ingen markering
+        Assert.DoesNotContain("selv har opgivet", Prompts.BuildCompanyMessage(c, ["info@acme.dk"]));
+        var fromCvr = new Company { Name = "Firma", Source = "cvr", SourceContactEmail = "csr@acme.dk" };
+        Assert.DoesNotContain("selv har opgivet", Prompts.BuildCompanyMessage(fromCvr, ["csr@acme.dk"]));
+    }
 }
 
 public class WebFormTests
@@ -499,6 +510,61 @@ public class InboxTextTests
         var clean = Text.Squash(InboxChecker.StripMailNoise(text));
         Assert.Equal("Hold øje HER<https://example.com/ledige-stillinger> Hilsen hr@acme.dk", clean);
     }
+
+    private static MimeKit.MimeMessage Mail(string subject, params (string Name, string Value)[] headers)
+    {
+        var m = new MimeKit.MimeMessage { Subject = subject };
+        foreach (var (n, v) in headers) m.Headers.Add(n, v);
+        return m;
+    }
+
+    [Theory]
+    [InlineData("Re: Datatekniker-elev", "Dette er en automatisk genereret besked. Vi har modtaget din henvendelse og oprettet sag #6222.")]
+    [InlineData("Re: Datatekniker-elev", "THIS IS AN AUTO REPLY Thank you for your interest. We have received your application.")]
+    [InlineData("Re: Datatekniker-elev", "This is an automatically generated message, please do not reply.")]
+    [InlineData("Fraværende: Datatekniker-elev", "Jeg er tilbage mandag.")]
+    public void Auto_replies_are_recognised_by_subject_or_first_lines(string subject, string body) =>
+        Assert.True(InboxChecker.IsAutoReply(Mail(subject), body));
+
+    [Fact]
+    public void Auto_reply_headers_count_but_auto_submitted_no_does_not()
+    {
+        Assert.True(InboxChecker.IsAutoReply(Mail("Re: x", ("Auto-Submitted", "auto-replied")), "Hej"));
+        Assert.True(InboxChecker.IsAutoReply(Mail("Re: x", ("X-Autoreply", "yes")), "Hej"));
+        Assert.True(InboxChecker.IsAutoReply(Mail("Re: x", ("Precedence", "auto_reply")), "Hej"));
+        Assert.False(InboxChecker.IsAutoReply(Mail("Re: x", ("Auto-Submitted", "no")), "Hej"));
+    }
+
+    [Fact]
+    public void Real_replies_are_not_auto_replies_even_if_they_mention_one_further_down()
+    {
+        Assert.False(InboxChecker.IsAutoReply(Mail("Re: Datatekniker-elev"),
+            "Kære Alex Tak for din mail. Vi modtager desværre ikke ansøgninger via e-mail, men kun via vores karriereside."));
+        var longReply = "Hej Alex, tak for din ansøgning. " + new string('x', 300) + " PS: du fik nok et automatisk svar fra vores system.";
+        Assert.False(InboxChecker.IsAutoReply(Mail("Re: Datatekniker-elev"), longReply));
+    }
+
+    [Theory]
+    [InlineData("Tak, vi vender tilbage.\n---- on Fri, 04 Dec 2026 10:08:00 +0100 \"Alex\"<alex@example.dk> wrote ----\nHej Ticketbutler")] // Zoho Desk
+    [InlineData("Tak, vi vender tilbage.\nDen fre. 4. dec. 2026 kl. 10.08 skrev Alex <alex@example.dk>:\nHej")]
+    [InlineData("Tak, vi vender tilbage.\nOn Fri, Dec 4, 2026 at 10:08 AM Alex <alex@example.dk> wrote:\nHej")]
+    public void Quoted_thread_is_cut_off(string text) =>
+        Assert.Equal("Tak, vi vender tilbage.", InboxChecker.StripQuoted(text).Trim());
+}
+
+public class FollowUpTests
+{
+    private static Application App(string companyName, string subject, string? contact = null) =>
+        new() { Company = new Company { Name = companyName, Source = "test" }, ToEmail = "job@acme.dk", Subject = subject, Body = "b", ContactName = contact };
+
+    [Fact]
+    public void Greeting_uses_the_name_from_the_subject_not_the_registered_name()
+    {
+        Assert.Equal("Milestone Systems", Pipeline.GreetingName(App("MILESTONE SYSTEMS A/S", "Att.: udviklingschef – Datatekniker-elev (C#/.NET) søger læreplads hos Milestone Systems")));
+        Assert.Equal("Caroline", Pipeline.GreetingName(App("MONSIDO ApS", "Datatekniker-elev søger læreplads hos Monsido", "Caroline Painter")));
+        // emnet nævner ikke firmaet: det registrerede navn bruges
+        Assert.Equal("ACME A/S", Pipeline.GreetingName(App("ACME A/S", "Uopfordret ansøgning: datatekniker-elev")));
+    }
 }
 
 public class StateEmployerTests
@@ -533,9 +599,16 @@ public class StateEmployerTests
     public void Companies_municipalities_and_regions_are_not_state(string name) =>
         Assert.False(StateEmployer.IsMatch(new Company { Name = name, Source = "test" }));
 
+    [Theory]
+    [InlineData("Eksempel Station", "mil.dk")]
+    [InlineData("XU - FA - Eksempelby", "ku.dk")]   // universitet med forkortet navn fra lærepladsen.dk
+    [InlineData("DTU Eksempel", "eksempel.dtu.dk")]
+    public void State_domain_counts_even_with_a_plain_name(string name, string domain) =>
+        Assert.True(StateEmployer.IsMatch(new Company { Name = name, Source = "test", Domain = domain }));
+
     [Fact]
-    public void Military_domain_counts_even_with_a_plain_name() =>
-        Assert.True(StateEmployer.IsMatch(new Company { Name = "Eksempel Station", Source = "test", Domain = "mil.dk" }));
+    public void Similar_domains_are_not_state() =>
+        Assert.False(StateEmployer.IsMatch(new Company { Name = "Eksempel ApS", Source = "test", Domain = "sku.dk" }));
 }
 
 public class NeverRecipientTests

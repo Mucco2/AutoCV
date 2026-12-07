@@ -21,6 +21,11 @@ public sealed partial class InboxChecker(MailOptions opts)
     [GeneratedRegex(@"(fraværende|out of office|autosvar|automatisk svar|auto-?reply|ferie|vacation|er ikke på kontoret)", RegexOptions.IgnoreCase)]
     private static partial Regex AutoReplyRx();
 
+    // Sagssystemer og HR-postkasser sender autosvar med et almindeligt "Re:"-emne og uden Auto-Submitted-header,
+    // så de genkendes på de første linjer i teksten (fx "Dette er en automatisk genereret besked", "THIS IS AN AUTO REPLY").
+    [GeneratedRegex(@"automatisk(t)? (genereret|sendt|besked|svar)|\bautosvar\b|\bauto[- ]?reply\b|automatic reply|automated (message|response|reply)|automatically generated", RegexOptions.IgnoreCase)]
+    private static partial Regex AutoReplyBodyRx();
+
     [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")]
     private static partial Regex EmailRx();
 
@@ -95,8 +100,7 @@ public sealed partial class InboxChecker(MailOptions opts)
             if (match is null) continue;
             if (match.RepliedAt is not null && match.RepliedAt >= msg.Date.UtcDateTime) continue;
 
-            bool isAuto = AutoReplyRx().IsMatch(msg.Subject ?? "") || msg.Headers.Contains("Auto-Submitted") && msg.Headers["Auto-Submitted"] != "no";
-            if (isAuto)
+            if (IsAutoReply(msg, StripQuoted(text)))
             {
                 if (!RegisterAutoReply(match, msg.Date.UtcDateTime)) continue;
                 autos++;
@@ -144,6 +148,20 @@ public sealed partial class InboxChecker(MailOptions opts)
         Regex.Replace(Regex.Replace(text, @"\[cid:[^\]]*\](<[^>]*>)?", ""), @"<mailto:[^>]*>", "");
 
     /// <summary>
+    /// Autosvar: emnet ("Fraværende", "Autosvar"), en autosvar-header, eller en af de første linjer i svaret siger,
+    /// at mailen er automatisk. Kun begyndelsen tjekkes, så et rigtigt svar, der nævner et autosvar længere nede, stadig tæller.
+    /// </summary>
+    public static bool IsAutoReply(MimeMessage msg, string replyText)
+    {
+        if (AutoReplyRx().IsMatch(msg.Subject ?? "")) return true;
+        if (msg.Headers[HeaderId.AutoSubmitted] is { } submitted && !submitted.Trim().Equals("no", StringComparison.OrdinalIgnoreCase)) return true;
+        if (msg.Headers.Contains("X-Autoreply") || msg.Headers.Contains("X-Autorespond")) return true;
+        if (msg.Headers[HeaderId.Precedence]?.Trim().Equals("auto_reply", StringComparison.OrdinalIgnoreCase) == true) return true;
+        var start = Text.Squash(replyText);
+        return AutoReplyBodyRx().IsMatch(start.Length > 300 ? start[..300] : start);
+    }
+
+    /// <summary>
     /// true første gang et autosvar ses. Tidspunktet gemmes, så samme autosvar ikke vises igen ved hvert tjek.
     /// </summary>
     public static bool RegisterAutoReply(Application app, DateTime receivedUtc)
@@ -177,14 +195,18 @@ public sealed partial class InboxChecker(MailOptions opts)
         return null;
     }
 
-    private static string StripQuoted(string text)
+    /// <summary>
+    /// Fjerner den citerede tråd under svaret. Zoho Desk skriver "---- on Fri, 04 Dec 2026 … wrote ----" over citatet.
+    /// </summary>
+    public static string StripQuoted(string text)
     {
         var lines = text.Replace("\r", "").Split('\n');
         var keep = new List<string>();
         foreach (var l in lines)
         {
             if (l.StartsWith(">")) continue;
-            if (Regex.IsMatch(l, @"^(Den|On)\s.+(skrev|wrote):?\s*$")) break;
+            // "On … wrote:", "Den … skrev Navn <mail>:" (Gmail på dansk) og Zohos "---- on … wrote ----". Linjen skal have en dato (et tal).
+            if (Regex.IsMatch(l, @"^\s*-*\s*(Den|On)\s(?=.*\d).+\s(skrev|wrote)(:|\s*-+|\s.+:)?\s*$", RegexOptions.IgnoreCase)) break;
             if (l.StartsWith("-----Original") || l.StartsWith("Fra:") || l.StartsWith("From:")) break;
             keep.Add(l);
         }

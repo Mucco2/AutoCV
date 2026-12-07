@@ -93,7 +93,9 @@ public static class Api
                 case "unapprove": a.Company.Status = CompanyStatus.Drafted; a.ApprovedAt = null; break;
                 case "donotcontact": a.Company.Status = CompanyStatus.DoNotContact; break;
                 case "applied":
-                    // Søgt via webformularen: tæller som sendt, men der er ingen mailtråd at følge op i
+                    // Søgt via webformularen: tæller som sendt, men der er ingen mailtråd at følge op i.
+                    // At indsende formularen er også en godkendelse, selv om udkastet aldrig blev godkendt i Review.
+                    a.ApprovedAt ??= DateTime.UtcNow;
                     a.SentAt = DateTime.UtcNow;
                     a.FollowUpDue = null;
                     a.Company.Status = CompanyStatus.Sent;

@@ -22,8 +22,9 @@ public sealed partial class InboxChecker(MailOptions opts)
     private static partial Regex AutoReplyRx();
 
     // Sagssystemer og HR-postkasser sender autosvar med et almindeligt "Re:"-emne og uden Auto-Submitted-header,
-    // så de genkendes på de første linjer i teksten (fx "Dette er en automatisk genereret besked", "THIS IS AN AUTO REPLY").
-    [GeneratedRegex(@"automatisk(t)? (genereret|sendt|besked|svar)|\bautosvar\b|\bauto[- ]?reply\b|automatic reply|automated (message|response|reply)|automatically generated", RegexOptions.IgnoreCase)]
+    // så de genkendes på de første linjer i teksten (fx "Dette er en automatisk genereret besked", "THIS IS AN AUTO REPLY",
+    // eller kundeservicens kvittering "registreret den med sagsnummer CAS-…").
+    [GeneratedRegex(@"\bsagsnummer\b|\bsagsnr\b|oprettet (en )?sag\b|\b(case|ticket) (number|nr|#)|automatisk(t)? (genereret|sendt|besked|svar)|\bautosvar\b|\bauto[- ]?reply\b|automatic reply|automated (message|response|reply)|automatically generated", RegexOptions.IgnoreCase)]
     private static partial Regex AutoReplyBodyRx();
 
     [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")]

@@ -522,6 +522,7 @@ public class InboxTextTests
     [InlineData("Re: Datatekniker-elev", "Dette er en automatisk genereret besked. Vi har modtaget din henvendelse og oprettet sag #6222.")]
     [InlineData("Re: Datatekniker-elev", "THIS IS AN AUTO REPLY Thank you for your interest. We have received your application.")]
     [InlineData("Re: Datatekniker-elev", "This is an automatically generated message, please do not reply.")]
+    [InlineData("Re: Datatekniker-elev", "Tak for din henvendelse. Vi har modtaget den og registreret den med sagsnummer CAS-141061-G3N7K3.")]
     [InlineData("Fraværende: Datatekniker-elev", "Jeg er tilbage mandag.")]
     public void Auto_replies_are_recognised_by_subject_or_first_lines(string subject, string body) =>
         Assert.True(InboxChecker.IsAutoReply(Mail(subject), body));

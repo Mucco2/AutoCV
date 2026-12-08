@@ -327,6 +327,19 @@ public class MailTests
         Assert.Empty(msg.Cc);
         Assert.Equal("me@gmail.com", msg.To.Mailboxes.Single().Address);
     }
+
+    [Fact]
+    public void Only_undelivered_mails_are_sent_again_on_a_new_connection()
+    {
+        // Gmail efter ca. en time: "4.7.0 Connection expired, try reconnecting"
+        Assert.True(MailSender.IsSafeToRetry(new MailKit.Net.Smtp.SmtpCommandException(
+            MailKit.Net.Smtp.SmtpErrorCode.SenderNotAccepted, MailKit.Net.Smtp.SmtpStatusCode.ServiceNotAvailable, "4.7.0 Connection expired, try reconnecting.")));
+        Assert.True(MailSender.IsSafeToRetry(new MailKit.ServiceNotConnectedException()));
+        // 5xx er en endelig afvisning, og en forbindelse der dør midt i afsendelsen kan have leveret mailen
+        Assert.False(MailSender.IsSafeToRetry(new MailKit.Net.Smtp.SmtpCommandException(
+            MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted, MailKit.Net.Smtp.SmtpStatusCode.MailboxUnavailable, "5.1.1 No such user")));
+        Assert.False(MailSender.IsSafeToRetry(new IOException("connection reset")));
+    }
 }
 
 public class RegressionTests

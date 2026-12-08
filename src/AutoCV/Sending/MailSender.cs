@@ -11,7 +11,7 @@ namespace AutoCV.Sending;
 public sealed record OutgoingMail(string To, string? ToName, string Subject, string Body, IReadOnlyList<AutoCV.Documents.Attachment> Attachments,
     IReadOnlyList<string>? Cc = null, string? InReplyTo = null, IReadOnlyList<string>? References = null);
 
-/// <summary>Sender via Gmail SMTP med App Password. Én forbindelse genbruges til hele batchen.</summary>
+/// <summary>Sender via Gmail SMTP med App Password. Forbindelsen genbruges i batchen og fornyes hvert kvarter.</summary>
 public sealed class MailSender(MailOptions opts) : IAsyncDisposable
 {
     private SmtpClient? _smtp;
@@ -45,22 +45,58 @@ public sealed class MailSender(MailOptions opts) : IAsyncDisposable
         return msg;
     }
 
+    // Gmail lukker en SMTP-session efter ca. en time ("4.7.0 Connection expired, try reconnecting"), og en batch
+    // med minutters pause mellem mails varer længere. Derfor fornyes forbindelsen, når den er ældre end dette.
+    private static readonly TimeSpan MaxSessionAge = TimeSpan.FromMinutes(15);
+    private DateTime _connectedAt;
+
     private async Task<SmtpClient> ConnectAsync(CancellationToken ct)
     {
-        if (_smtp is { IsConnected: true, IsAuthenticated: true }) return _smtp;
-        _smtp?.Dispose();
+        if (_smtp is { IsConnected: true, IsAuthenticated: true } && DateTime.UtcNow - _connectedAt < MaxSessionAge) return _smtp;
+        await DropAsync();
         _smtp = new SmtpClient();
         await _smtp.ConnectAsync(opts.SmtpHost, opts.SmtpPort, SecureSocketOptions.StartTls, ct);
         await _smtp.AuthenticateAsync(opts.FromAddress, opts.AppPassword.Replace(" ", ""), ct);
+        _connectedAt = DateTime.UtcNow;
         return _smtp;
+    }
+
+    private async Task DropAsync()
+    {
+        if (_smtp is null) return;
+        try { if (_smtp.IsConnected) await _smtp.DisconnectAsync(true); }
+        catch (Exception) { /* forbindelsen er allerede lukket i den anden ende */ }
+        _smtp.Dispose();
+        _smtp = null;
+    }
+
+    /// <summary>
+    /// true når mailen med sikkerhed ikke er leveret og trygt kan sendes igen på en ny forbindelse: serveren afviste den
+    /// midlertidigt (4xx, fx "4.7.0 Connection expired"), eller forbindelsen var lukket, før noget blev sendt.
+    /// En forbindelse, der dør midt i afsendelsen, prøves ikke igen, for så kan mailen være nået frem.
+    /// </summary>
+    public static bool IsSafeToRetry(Exception e) => e switch
+    {
+        SmtpCommandException c => (int)c.StatusCode is >= 400 and < 500,
+        MailKit.ServiceNotConnectedException => true,
+        _ => false,
+    };
+
+    private async Task SendWithRetryAsync(MimeMessage msg, CancellationToken ct)
+    {
+        try { await (await ConnectAsync(ct)).SendAsync(new MailKit.SendRequest(msg), ct); }
+        catch (Exception e) when (IsSafeToRetry(e))
+        {
+            await DropAsync();
+            await (await ConnectAsync(ct)).SendAsync(new MailKit.SendRequest(msg), ct);
+        }
     }
 
     /// <summary>Sender og returnerer Message-ID (bruges til at matche svar).</summary>
     public async Task<string> SendAsync(OutgoingMail mail, CancellationToken ct = default)
     {
         var msg = Build(opts, mail);
-        var smtp = await ConnectAsync(ct);
-        await smtp.SendAsync(new MailKit.SendRequest(msg), ct);
+        await SendWithRetryAsync(msg, ct);
         return msg.MessageId!;
     }
 
@@ -76,8 +112,7 @@ public sealed class MailSender(MailOptions opts) : IAsyncDisposable
         msg.InReplyTo = inReplyTo;
         msg.References.Add(inReplyTo);
         msg.Body = new TextPart("plain") { Text = body };
-        var smtp = await ConnectAsync(ct);
-        await smtp.SendAsync(new MailKit.SendRequest(msg), ct);
+        await SendWithRetryAsync(msg, ct);
         return msg.MessageId!;
     }
 
@@ -87,12 +122,5 @@ public sealed class MailSender(MailOptions opts) : IAsyncDisposable
         await ConnectAsync(ct);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (_smtp is not null)
-        {
-            if (_smtp.IsConnected) await _smtp.DisconnectAsync(true);
-            _smtp.Dispose();
-        }
-    }
+    public async ValueTask DisposeAsync() => await DropAsync();
 }

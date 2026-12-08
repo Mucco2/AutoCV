@@ -25,8 +25,20 @@ public sealed partial class InboxChecker(MailOptions opts)
     // så de genkendes på de første linjer i teksten (fx "Dette er en automatisk genereret besked", "THIS IS AN AUTO REPLY",
     // eller kundeservicens kvittering "registreret den med sagsnummer CAS-…"). Kundeservice-bots præsenterer sig selv
     // ("Jeg er e-conomics AI-assistent …"), og deres svar betyder, at ansøgningen ikke er nået til et menneske.
-    [GeneratedRegex(@"\bsagsnummer\b|\bsagsnr\b|oprettet (en )?sag\b|\b(case|ticket) (number|nr|#)|automatisk(t)? (genereret|sendt|besked|svar)|\bautosvar\b|\bauto[- ]?reply\b|automatic reply|automated (message|response|reply)|automatically generated|\b(jeg er|I am|I'm)\s+(\S+\s+){0,2}(AI|virtuel(le)?|virtual|digital(e)?)[- ]?(assistent|assistant|chatbot)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bsagsnummer\b|\bsagsnr\b|oprettet (en )?sag\b|\b(case|ticket) (number|nr|#)|automatisk(t)? (genereret|sendt|besked|svar)|\bautosvar\b|\bauto[- ]?reply\b|automatic reply|automated (message|response|reply)|automatically generated|\b(jeg er|I am|I'm)\s+(\S+\s+){0,2}(AI|virtuel(le)?|virtual|digital(e)?)[- ]?(assistent|assistant|chatbot)\b|vurd[eé]r (din|jeres) samtale|rate (your|the) conversation", RegexOptions.IgnoreCase)]
     private static partial Regex AutoReplyBodyRx();
+
+    // Afsendernavnet afslører supportbots, fx "Mouseflow AI Assistant from Mouseflow"
+    [GeneratedRegex(@"\bAI[- ]?(assistant|assistent|agent)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex BotSenderRx();
+
+    // "Din mail er videresendt til René i cc" / "I have forwarded your email onto our development department":
+    // en kort besked om, at ansøgningen er sendt videre, er ikke et svar. Står der "desværre" eller "ikke", er det et svar.
+    [GeneratedRegex(@"videresendt|sendt (\S+ ){0,2}videre|\bforwarded\b|\bpassed (\S+ ){0,2}on\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ForwardedRx();
+
+    [GeneratedRegex(@"desværre|\bikke\b|\bingen\b|unfortunately|\bnot\b|\bno\b", RegexOptions.IgnoreCase)]
+    private static partial Regex NegativeRx();
 
     [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")]
     private static partial Regex EmailRx();
@@ -114,7 +126,19 @@ public sealed partial class InboxChecker(MailOptions opts)
                 continue;
             }
 
-            match.ReplySnippet = MergeReply(Text.Squash(StripMailNoise(StripQuoted(text))), msg.Date.LocalDateTime, match.ReplySnippet, match.RepliedAt);
+            // Kun "sendt videre": firmaet står stadig som sendt, så opfølgningen kommer, hvis ingen vender tilbage
+            var own = Text.Squash(StripMailNoise(StripQuoted(text)));
+            if (IsForwardNotice(own))
+            {
+                if (!RegisterAutoReply(match, msg.Date.UtcDateTime)) continue;
+                if (match.Company.Status != CompanyStatus.DoNotContact)
+                    match.Company.StatusNote = Text.Truncate($"Videresendt {msg.Date.LocalDateTime:dd.MM} ({from}): {own}", 300);
+                autos++;
+                lines.Add($"VIDERESENDT {match.Company.Name} ({from}): {Text.Truncate(own, 140)} (tæller ikke som svar)");
+                continue;
+            }
+
+            match.ReplySnippet = MergeReply(own, msg.Date.LocalDateTime, match.ReplySnippet, match.RepliedAt);
             match.RepliedAt = msg.Date.UtcDateTime;
             // "Nej tak → aldrig igen" skal blive ved med at gælde, selv om firmaet skriver igen
             if (match.Company.Status != CompanyStatus.DoNotContact) match.Company.Status = CompanyStatus.Replied;
@@ -163,6 +187,7 @@ public sealed partial class InboxChecker(MailOptions opts)
         if (msg.Headers[HeaderId.AutoSubmitted] is { } submitted && !submitted.Trim().Equals("no", StringComparison.OrdinalIgnoreCase)) return true;
         if (msg.Headers.Contains("X-Autoreply") || msg.Headers.Contains("X-Autorespond")) return true;
         if (msg.Headers[HeaderId.Precedence]?.Trim().Equals("auto_reply", StringComparison.OrdinalIgnoreCase) == true) return true;
+        if (msg.From.Mailboxes.FirstOrDefault()?.Name is { } name && BotSenderRx().IsMatch(name)) return true;
         var start = Text.Squash(replyText);
         return AutoReplyBodyRx().IsMatch(start.Length > 300 ? start[..300] : start);
     }
@@ -171,6 +196,12 @@ public sealed partial class InboxChecker(MailOptions opts)
     /// true når mailen kun består af den citerede/videresendte ansøgning, uden et ord fra afsenderen selv.
     /// </summary>
     public static bool HasNoOwnText(string text) => Text.Squash(StripMailNoise(StripQuoted(text))).Length == 0;
+
+    /// <summary>
+    /// true for en kort besked, der kun siger, at ansøgningen er sendt videre (fx til udviklingsafdelingen eller en kollega i cc).
+    /// </summary>
+    public static bool IsForwardNotice(string ownText) =>
+        ownText.Length <= 200 && ForwardedRx().IsMatch(ownText) && !NegativeRx().IsMatch(ownText);
 
     /// <summary>
     /// true første gang et autosvar ses. Tidspunktet gemmes, så samme autosvar ikke vises igen ved hvert tjek.

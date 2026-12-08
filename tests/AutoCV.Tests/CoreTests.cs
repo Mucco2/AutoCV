@@ -543,6 +543,29 @@ public class InboxTextTests
         Assert.True(InboxChecker.IsAutoReply(Mail(subject), body));
 
     [Fact]
+    public void Support_bot_rating_requests_are_auto_replies()
+    {
+        Assert.True(InboxChecker.IsAutoReply(Mail("Re: Datatekniker-elev"), "Vurdér din samtale"));
+        var fromBot = Mail("Re: Datatekniker-elev");
+        fromBot.From.Add(new MimeKit.MailboxAddress("Acme AI Assistant from Acme", "support@acme.dk"));
+        Assert.True(InboxChecker.IsAutoReply(fromBot, "Tak for din besked."));
+    }
+
+    [Theory]
+    [InlineData("Hi Alex I have forwarded your email onto our development department. /Kate")]
+    [InlineData("Hej Alex, Din mail er videresendt til René i cc. Mvh Martin")]
+    [InlineData("Hej Alex, jeg har sendt din ansøgning videre til vores udviklingschef. Mvh Sanne")]
+    public void A_short_forward_notice_is_not_an_answer(string text) =>
+        Assert.True(InboxChecker.IsForwardNotice(text));
+
+    [Theory]
+    [InlineData("Hej Alex, vi har desværre ingen lærepladser, men jeg har videresendt din mail til HR, så de kan gemme den.")]
+    [InlineData("Hi Alex, I forwarded it, but we are not hiring apprentices this year.")]
+    [InlineData("Hej Alex, tak for din ansøgning. Kan du komme til en samtale på torsdag kl. 10?")]
+    public void A_real_answer_is_not_a_forward_notice(string text) =>
+        Assert.False(InboxChecker.IsForwardNotice(text));
+
+    [Fact]
     public void A_person_who_mentions_an_ai_assistant_is_not_a_bot() =>
         Assert.False(InboxChecker.IsAutoReply(Mail("Re: Datatekniker-elev"),
             "Hej Alex, jeg er udviklingschef her, og vi bygger en AI-assistent til vores kunder. Ring gerne."));

@@ -23,8 +23,9 @@ public sealed partial class InboxChecker(MailOptions opts)
 
     // Sagssystemer og HR-postkasser sender autosvar med et almindeligt "Re:"-emne og uden Auto-Submitted-header,
     // så de genkendes på de første linjer i teksten (fx "Dette er en automatisk genereret besked", "THIS IS AN AUTO REPLY",
-    // eller kundeservicens kvittering "registreret den med sagsnummer CAS-…").
-    [GeneratedRegex(@"\bsagsnummer\b|\bsagsnr\b|oprettet (en )?sag\b|\b(case|ticket) (number|nr|#)|automatisk(t)? (genereret|sendt|besked|svar)|\bautosvar\b|\bauto[- ]?reply\b|automatic reply|automated (message|response|reply)|automatically generated", RegexOptions.IgnoreCase)]
+    // eller kundeservicens kvittering "registreret den med sagsnummer CAS-…"). Kundeservice-bots præsenterer sig selv
+    // ("Jeg er e-conomics AI-assistent …"), og deres svar betyder, at ansøgningen ikke er nået til et menneske.
+    [GeneratedRegex(@"\bsagsnummer\b|\bsagsnr\b|oprettet (en )?sag\b|\b(case|ticket) (number|nr|#)|automatisk(t)? (genereret|sendt|besked|svar)|\bautosvar\b|\bauto[- ]?reply\b|automatic reply|automated (message|response|reply)|automatically generated|\b(jeg er|I am|I'm)\s+(\S+\s+){0,2}(AI|virtuel(le)?|virtual|digital(e)?)[- ]?(assistent|assistant|chatbot)\b", RegexOptions.IgnoreCase)]
     private static partial Regex AutoReplyBodyRx();
 
     [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")]
@@ -101,11 +102,15 @@ public sealed partial class InboxChecker(MailOptions opts)
             if (match is null) continue;
             if (match.RepliedAt is not null && match.RepliedAt >= msg.Date.UtcDateTime) continue;
 
-            if (IsAutoReply(msg, StripQuoted(text)))
+            // En mail uden egen tekst (fx "VS:" til HR med os på cc) er ikke et svar, så opfølgningen skal stadig sendes
+            bool noText = HasNoOwnText(text);
+            if (noText || IsAutoReply(msg, StripQuoted(text)))
             {
                 if (!RegisterAutoReply(match, msg.Date.UtcDateTime)) continue;
                 autos++;
-                lines.Add($"AUTOSVAR {match.Company.Name}: {msg.Subject}");
+                lines.Add(noText
+                    ? $"UDEN TEKST {match.Company.Name} → {string.Join(", ", msg.To.Mailboxes.Select(m => m.Address))}: {msg.Subject} (tæller ikke som svar)"
+                    : $"AUTOSVAR {match.Company.Name}: {msg.Subject}");
                 continue;
             }
 
@@ -161,6 +166,11 @@ public sealed partial class InboxChecker(MailOptions opts)
         var start = Text.Squash(replyText);
         return AutoReplyBodyRx().IsMatch(start.Length > 300 ? start[..300] : start);
     }
+
+    /// <summary>
+    /// true når mailen kun består af den citerede/videresendte ansøgning, uden et ord fra afsenderen selv.
+    /// </summary>
+    public static bool HasNoOwnText(string text) => Text.Squash(StripMailNoise(StripQuoted(text))).Length == 0;
 
     /// <summary>
     /// true første gang et autosvar ses. Tidspunktet gemmes, så samme autosvar ikke vises igen ved hvert tjek.

@@ -524,8 +524,24 @@ public class InboxTextTests
     [InlineData("Re: Datatekniker-elev", "This is an automatically generated message, please do not reply.")]
     [InlineData("Re: Datatekniker-elev", "Tak for din henvendelse. Vi har modtaget den og registreret den med sagsnummer CAS-141061-G3N7K3.")]
     [InlineData("Fraværende: Datatekniker-elev", "Jeg er tilbage mandag.")]
+    [InlineData("Re: Datatekniker-elev", "Hej Alex, Jeg er Acmes AI-assistent og hjælper dig med det samme. Du kan altid bede om en supportmedarbejder.")]
+    [InlineData("Re: Datatekniker-elev", "Hi Alex, I'm Fin, an AI assistant. Thanks for sharing your application.")]
     public void Auto_replies_are_recognised_by_subject_or_first_lines(string subject, string body) =>
         Assert.True(InboxChecker.IsAutoReply(Mail(subject), body));
+
+    [Fact]
+    public void A_person_who_mentions_an_ai_assistant_is_not_a_bot() =>
+        Assert.False(InboxChecker.IsAutoReply(Mail("Re: Datatekniker-elev"),
+            "Hej Alex, jeg er udviklingschef her, og vi bygger en AI-assistent til vores kunder. Ring gerne."));
+
+    [Fact]
+    public void A_forward_without_own_text_is_not_a_reply()
+    {
+        var forward = "\nFra: Alex <alex@example.dk>\nSendt: 8. december 2026 09:03\nTil: Info <info@acme.dk>\nEmne: Datatekniker-elev\n\nHej Acme\nJeg søger læreplads.";
+        Assert.True(InboxChecker.HasNoOwnText(forward));
+        Assert.True(InboxChecker.HasNoOwnText("> Hej Acme\n> Jeg søger læreplads."));
+        Assert.False(InboxChecker.HasNoOwnText("Til HR: se nedenfor.\n" + forward));
+    }
 
     [Fact]
     public void Auto_reply_headers_count_but_auto_submitted_no_does_not()

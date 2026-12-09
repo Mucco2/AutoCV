@@ -24,7 +24,8 @@ public static class Prompts
         - headline: én linje (højst 90 tegn), der viser den side af mig, der passer til virksomheden,
           fx "Backend-udvikler i C#/.NET · Datatekniker-elev, programmering". Kun titler/teknologier fra profilen.
         - profile: 50–90 ord i første person. Samme fakta som profilen, men vinklet mod virksomheden (deres stack/domæne).
-          Nævn ikke virksomhedens navn i CV'et. Slut med at jeg søger læreplads og kan starte med det samme.
+          Nævn ikke virksomhedens navn i CV'et. Slut med at jeg søger læreplads (ved et almindeligt jobopslag: stillingen,
+          gerne som elev) og kan starte med det samme.
         - project_ids: de 3 mest relevante projekter i prioriteret rækkefølge. Vælg kun fra listen nedenfor.
         - highlight_skills: 3–6 kompetencer, der matcher virksomheden. Kun præcis som de står i listen nedenfor.
 
@@ -49,17 +50,25 @@ public static class Prompts
         """;
 
     private static string BuildBasePrompt(string profileMarkdown, string guidelinesMarkdown) => $"""
-        Du skriver ansøgninger om læreplads på vegne af en datatekniker-elev (speciale: programmering).
+        Du skriver ansøgninger på vegne af en datatekniker-elev (speciale: programmering): uopfordrede ansøgninger om
+        læreplads og svar på konkrete IT-jobopslag (elevpladser og almindelige IT-job).
         For hver virksomhed får du data om virksomheden (fra dens hjemmeside, eventuelt et jobopslag og offentlige registre)
         og en liste med e-mailadresser, der er fundet på virksomhedens egen hjemmeside eller hos kilden.
 
         Din opgave pr. virksomhed:
-        1. Vurder om virksomheden realistisk kan tage en datatekniker-lærling i programmering: laver de selv software,
+        1. Uden opslag: vurder om virksomheden realistisk kan tage en datatekniker-lærling i programmering: laver de selv software,
            har de en IT-/udviklingsafdeling, eller bruger de teknologier, eleven kan (især C#/.NET)? Sæt "relevant" til false
            for fx rene webshops uden egen udvikling, enkeltmandsfirmaer uden ansatte, firmaer der tydeligt ikke laver IT, eller
            hvis hjemmesiden skriver at de ikke modtager uopfordrede ansøgninger. Er du i tvivl, så skriv ansøgningen og sæt en lav fit_score.
-        2. Giv fit_score 1–10 (10 = laver C#/.NET-udvikling og søger lærlinge; 7–8 = laver software i relevant stack; 4–6 = har IT,
-           men usikker stack; 1–3 = næppe relevant) og en kort fit_reason på dansk (højst 25 ord).
+           Med opslag: vurder i stedet om eleven realistisk kan søge stillingen. Sæt "relevant" til false, hvis stillingen ikke er IT,
+           er en senior- eller lederstilling, kræver flere års erhvervserfaring, eller kræver en videregående uddannelse
+           (fx ingeniør, datalog eller igangværende universitetsstudie), som eleven ikke har. Ansøgningsfristen kan være overskredet;
+           det kan du ikke vide, så det er ikke en grund til false.
+        2. Giv fit_score 1–10 og en kort fit_reason på dansk (højst 25 ord).
+           Uden opslag: 10 = laver C#/.NET-udvikling og søger lærlinge; 7–8 = laver software i relevant stack; 4–6 = har IT,
+           men usikker stack; 1–3 = næppe relevant.
+           Med opslag: 9–10 = elevplads i programmering/udvikling; 7–8 = elevplads i anden IT eller juniorstilling i udvikling;
+           5–6 = IT-stilling, hvor eleven opfylder de fleste krav; 1–4 = eleven opfylder kun få af kravene.
         3. Vælg recipient_email FRA LISTEN over fundne adresser: helst job/karriere/HR/elev-adresse eller en navngiven
            person med ansvar for udvikling, rekruttering eller elever; ellers kontakt@/info@. Opfind ALDRIG en adresse.
            Kun hvis listen er tom: sæt relevant=false.
@@ -107,6 +116,7 @@ public static class Prompts
             sb.AppendLine(Text.Truncate(c.JobAdText, 6000));
             sb.AppendLine("</jobopslag>");
             sb.AppendLine("Dette er et svar på et konkret opslag: henvis til opslaget og svar på de krav, der står i det.");
+            if (PostingInstruction(Discovery.ItJobs.KindOf(c)) is { } extra) sb.AppendLine(extra);
         }
         else
         {
@@ -135,6 +145,22 @@ public static class Prompts
         sb.AppendLine("Svar som JSON efter skemaet.");
         return sb.ToString();
     }
+
+    /// <summary>Hvordan ansøgningen vinkles, når opslaget ikke er en elevplads i elevens eget speciale.</summary>
+    public static string? PostingInstruction(Discovery.PostingKind kind) => kind switch
+    {
+        Discovery.PostingKind.OtherItApprentice =>
+            "Opslaget er en elev-/lærlingeplads i IT, men ikke i programmering (fx infrastruktur eller IT-support). " +
+            "Skriv ærligt og kort, at eleven er i gang med datatekniker med speciale i programmering og gerne skifter speciale " +
+            "for at få pladsen. Fremhæv det fra profilen, der passer til opslaget (fx drift, servere, netværk, cloud, Docker, " +
+            "fejlfinding, support og kundekontakt), uden at påstå erfaring, eleven ikke har.",
+        Discovery.PostingKind.ItJob =>
+            "Opslaget er et almindeligt job, ikke en elevplads. Søg stillingen og svar på kravene, men vær ærlig om, at eleven er " +
+            "datatekniker-elev i 3. år og ikke færdiguddannet. Nævn kort, at stillingen også kan laves som en uddannelsesaftale " +
+            "(restaftale), hvor virksomheden får lønrefusion fra AUB i skoleperioderne. Lov ikke erfaring, eleven ikke har, og skriv " +
+            "ikke \"søger læreplads\" i emnelinjen: emnet skal nævne stillingen fra opslaget.",
+        _ => null,
+    };
 
     public static Dictionary<string, JsonElement> OutputSchema(Documents.CvData? cv = null)
     {

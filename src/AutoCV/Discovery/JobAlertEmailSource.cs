@@ -70,10 +70,11 @@ public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claud
                     SourceUrl = j.Url,
                     HiringSignal = $"Søger aktuelt: \"{j.Title}\" ({site}-jobagent, {msg.Date.LocalDateTime:d. MMM})",
                 };
-                if (j.IsApprenticeship && IsItApprenticeship(j.Title))
+                var kind = ItJobs.Classify(j.Title, j.IsApprenticeship);
+                if (kind != PostingKind.None && !string.IsNullOrWhiteSpace(j.Url))
                 {
                     c.JobAdUrl = j.Url;
-                    c.JobAdText = $"Titel: {j.Title}\nOmråde: {j.Location}\n(Opslag fundet via {site}-jobagent. Søg evt. også via linket.)";
+                    c.JobAdText = ItJobs.AdText(j.Title, kind, j.Location, $"(Opslag fundet via {site}-jobagent. Søg via linket.)");
                 }
                 else if (j.IsApprenticeship)
                     c.HiringSignal = $"Tager elever: opslag \"{j.Title}\" ({site}-jobagent) – ikke en IT-læreplads, men de uddanner elever";
@@ -83,7 +84,7 @@ public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claud
             log($"  {site}: \"{Text.Truncate(msg.Subject, 60)}\" → {jobs.Count} job, {kept} i området");
         }
         await imap.DisconnectAsync(true, ct);
-        log($"Jobagenter: {result.Count} job i området ({result.Count(c => c.JobAdUrl != null)} lærlinge/elev-opslag)");
+        log($"Jobagenter: {result.Count} job i området ({result.Count(c => c.JobAdUrl != null)} IT-opslag at søge)");
         return result;
     }
 
@@ -108,14 +109,6 @@ public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claud
         sb.Append("\n\nLINKS:\n").AppendJoin('\n', links);
         return Text.Truncate(sb.ToString(), 20000);
     }
-
-    private static readonly System.Text.RegularExpressions.Regex ItApprenticeRx = new(
-        @"datatekniker|programm|udvikler|developer|software|\bit[- ]?(elev|lærling)|data\s*-?\s*og\s*kommunikation",
-        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-
-    /// <summary>Kun elevopslag til programmering/udvikling må besvares som "svar på opslag" (ikke salgselev, IT-supporter osv.).</summary>
-    public static bool IsItApprenticeship(string title) =>
-        ItApprenticeRx.IsMatch(title) && !title.Contains("supporter", StringComparison.OrdinalIgnoreCase);
 
     public sealed record Job(string Title, string Company, string Location, string Url, bool IsApprenticeship);
 

@@ -10,18 +10,27 @@ namespace AutoCV.Discovery;
 
 /// <summary>
 /// Jobindex og IT-Jobbank RSS (tilladt ifølge robots.txt; pagineret HTML-søgning er ikke).
-/// - Elev/lærling-opslag → direkte svar på opslag (vi henter opslagsteksten).
-/// - C#/.NET-opslag → virksomheden har et .NET-team → uopfordret ansøgning med krog.
+/// - IT-opslag (elevpladser i al IT og almindelige IT-job, se <see cref="ItJobs"/>) → svar på opslaget (vi henter opslagsteksten).
+/// - Senior-opslag i C#/.NET/udvikling → virksomheden har et udviklingsteam → signal til en uopfordret ansøgning.
 /// </summary>
 public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
 {
     public string Name => "jobindex";
-    public string Description => "Jobindex + IT-Jobbank RSS: elev/lærling-opslag og virksomheder der søger C#/.NET-folk";
+    public string Description => "Jobindex + IT-Jobbank RSS: ledige IT-stillinger og elevpladser, og virksomheder der søger udviklere";
 
     private static readonly string[] ApprenticeQueries =
     [
         "datatekniker", "datatekniker programmering", "elev programmering", "lærling programmering", "it-elev",
         "it lærling", "elev datatekniker", "programmør elev", "it-lærling", "lærling udvikler",
+        // anden IT: eleven er åben for at skifte speciale
+        "datatekniker infrastruktur", "it-supporter elev", "elev it-support", "it-supporter lærling",
+    ];
+
+    // Almindelige IT-job, som eleven kan søge (også uden for programmering)
+    private static readonly string[] ItJobQueries =
+    [
+        "it-supporter", "helpdesk", "servicedesk", "systemadministrator", "it-tekniker", "netværkstekniker", "it-medarbejder",
+        "junior udvikler", "junior developer", "junior it", "it-konsulent", "it-support",
     ];
 
     private static readonly string[] HiringQueries =
@@ -34,9 +43,6 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
 
     private static readonly string[] Hosts = ["https://www.jobindex.dk", "https://www.it-jobbank.dk"];
 
-    [GeneratedRegex(@"\b(elev|lærling|laerling|datatekniker|apprentice|trainee|praktikant)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex ApprenticeTitleRx();
-
     // NB: \b virker ikke omkring "#" og "." – derfor lookarounds
     [GeneratedRegex(@"(?<![A-Za-z0-9])C#(?![A-Za-z0-9])|(?<![A-Za-z0-9])\.NET(?![A-Za-z])|\bdotnet\b|\bBlazor\b", RegexOptions.IgnoreCase)]
     private static partial Regex DotnetRx();
@@ -44,20 +50,18 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
     [GeneratedRegex(@"\b(udvikler|developer|programmør|software\s*engineer|softwareingeniør|systemudvikler|devops)\b", RegexOptions.IgnoreCase)]
     private static partial Regex DevTitleRx();
 
-    [GeneratedRegex(@"(student|studiejob|studentermedhjælper|ph\.?d|praktik i \d)", RegexOptions.IgnoreCase)]
-    private static partial Regex NotApprenticeRx();
-
     static JobindexRssSource() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
     public async Task<List<Company>> FindAsync(Action<string> log, CancellationToken ct)
     {
         var byKey = new Dictionary<string, Company>();
+        var kindOf = new Dictionary<string, PostingKind>();
         var seenLinks = new HashSet<string>();
         var parser = new HtmlParser();
 
         foreach (var host in Hosts)
         {
-            foreach (var (q, isApprenticeQuery) in ApprenticeQueries.Select(q => (q, true)).Concat(HiringQueries.Select(q => (q, false))))
+            foreach (var q in ApprenticeQueries.Concat(ItJobQueries).Concat(HiringQueries).Distinct())
             {
                 var url = $"{host}/jobsoegning.rss?q={Uri.EscapeDataString(q)}";
                 List<RssItem> items;
@@ -80,11 +84,10 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
                     if (!Area.Matches(area)) continue;
                     var snippet = Text.Squash(doc.Body?.TextContent ?? "");
 
-                    bool apprentice = ApprenticeTitleRx().IsMatch(title) && !NotApprenticeRx().IsMatch(title);
+                    var kind = ItJobs.Classify(title);
                     bool dotnet = DotnetRx().IsMatch(title + " " + snippet);
                     bool dev = DevTitleRx().IsMatch(title);
-                    if (!apprentice && !dotnet && !dev) continue;          // fx "Projektingeniør" der matchede løst
-                    if (isApprenticeQuery && !apprentice && !dotnet) continue;
+                    if (kind == PostingKind.None && !dotnet && !dev) continue;   // fx "Projektingeniør" der matchede løst
 
                     var key = Names.Key(company);
                     if (!byKey.TryGetValue(key, out var c))
@@ -93,16 +96,15 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
                         byKey[key] = c;
                     }
 
-                    if (apprentice && c.JobAdUrl is null)
+                    // Ét opslag pr. virksomhed (én ansøgning pr. virksomhed): elevplads i programmering før anden IT før job
+                    if (ItJobs.Rank(kind) > ItJobs.Rank(kindOf.GetValueOrDefault(key)))
                     {
+                        if (TitleOf(c) is { } replaced) AddSignal(c, replaced, host);
+                        kindOf[key] = kind;
                         c.JobAdUrl = it.Link;
-                        c.JobAdText = $"Titel: {title}\nOmråde: {area}\n{snippet}";
+                        c.JobAdText = ItJobs.AdText(title, kind, area, snippet);
                     }
-                    else if (dotnet || dev)
-                    {
-                        var signal = $"Søger aktuelt: \"{title}\" (opslag på {new Uri(host).Host})";
-                        c.HiringSignal = c.HiringSignal is null ? signal : Text.Truncate(c.HiringSignal + "; " + signal, 400);
-                    }
+                    else AddSignal(c, title, host);   // senior-opslag m.fl.: viser, at de har et udviklingsteam
                     kept++;
                 }
                 log($"  {new Uri(host).Host} \"{q}\": {items.Count} opslag, {kept} relevante");
@@ -110,8 +112,11 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
             }
         }
 
-        // Hent fuld tekst for elev/lærling-opslag (få stk.), så ansøgningen kan svare på kravene
-        foreach (var c in byKey.Values.Where(c => c.JobAdUrl is not null))
+        // Hent opslagets fulde tekst, så ansøgningen kan svare på kravene. En e-mail i opslaget bliver modtageren;
+        // uden e-mail søges opslaget via sin egen side (se ItJobs.ApplyViaPosting).
+        var withAd = byKey.Values.Where(c => c.JobAdUrl is not null).ToList();
+        log($"  Henter teksten til {withAd.Count} opslag …");
+        foreach (var c in withAd)
         {
             try
             {
@@ -120,8 +125,9 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
                 {
                     c.JobAdText = Text.Truncate(c.JobAdText + "\n\n" + full.Value.text, 7000);
                     foreach (var e in Enrichment.EmailExtractor.Extract(full.Value.text))
-                    { c.SourceContactEmail ??= e; }
-                    if (full.Value.finalHost is { } h && !h.Contains("jobindex") && !h.Contains("it-jobbank"))
+                        if (!ItJobs.IsAtsHost(Domains.EmailDomain(e))) c.SourceContactEmail ??= e;
+                    // Et rekrutteringssystem (Emply, HR-Manager …) er ikke virksomhedens hjemmeside
+                    if (full.Value.finalHost is { } h && !ItJobs.IsAtsHost(h))
                         c.Website ??= "https://" + h;
                 }
             }
@@ -129,9 +135,22 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
             await Task.Delay(1500, ct);
         }
 
-        log($"Jobindex: {byKey.Count} virksomheder i området ({byKey.Values.Count(c => c.JobAdUrl != null)} med elev/lærling-opslag)");
+        var kinds = byKey.Keys.Select(k => kindOf.GetValueOrDefault(k)).Where(k => k != PostingKind.None).ToList();
+        log($"Jobindex: {byKey.Count} virksomheder i området, {kinds.Count} med et opslag at søge " +
+            $"({kinds.Count(k => k == PostingKind.ProgrammingApprentice)} elev i programmering, " +
+            $"{kinds.Count(k => k == PostingKind.OtherItApprentice)} elev i anden IT, {kinds.Count(k => k == PostingKind.ItJob)} IT-job)");
         return byKey.Values.ToList();
     }
+
+    private static void AddSignal(Company c, string title, string host)
+    {
+        var signal = $"Søger aktuelt: \"{title}\" (opslag på {new Uri(host).Host})";
+        if (c.HiringSignal?.Contains(signal) == true) return;
+        c.HiringSignal = c.HiringSignal is null ? signal : Text.Truncate(c.HiringSignal + "; " + signal, 400);
+    }
+
+    private static string? TitleOf(Company c) =>
+        c.JobAdText is { } t && t.StartsWith("Titel: ") ? t[7..].Split('\n')[0].Trim() : null;
 
     private sealed record RssItem(string Title, string Link, string DescriptionHtml);
 

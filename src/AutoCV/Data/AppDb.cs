@@ -91,7 +91,8 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
 /// <summary>Indsætter virksomheder uden dubletter (matcher på CVR, domæne eller navn).</summary>
 public static class CompanyUpsert
 {
-    public static async Task<(int added, int merged)> UpsertAsync(AppDb db, IEnumerable<Company> leads, CancellationToken ct = default)
+    /// <param name="log">Får besked, når en virksomhed, der allerede er søgt, har et nyt opslag (én ansøgning pr. virksomhed).</param>
+    public static async Task<(int added, int merged)> UpsertAsync(AppDb db, IEnumerable<Company> leads, CancellationToken ct = default, Action<string>? log = null)
     {
         int added = 0, merged = 0;
         foreach (var lead in leads)
@@ -105,6 +106,7 @@ public static class CompanyUpsert
             }
             else
             {
+                if (NewPostingAtContacted(existing, lead) is { } note) log?.Invoke(note);
                 Merge(existing, lead);
                 merged++;
             }
@@ -131,6 +133,19 @@ public static class CompanyUpsert
         return candidates.FirstOrDefault(c => Util.Names.Key(c.Name) == key);
     }
 
+    /// <summary>
+    /// En besked, hvis en virksomhed, der allerede er søgt (eller har et udkast), har et opslag, vi ikke kendte.
+    /// Der er kun én ansøgning pr. virksomhed, så det må du selv tage stilling til. "Kontakt aldrig" nævnes ikke.
+    /// </summary>
+    public static string? NewPostingAtContacted(Company existing, Company lead)
+    {
+        if (lead.JobAdUrl is null || lead.JobAdUrl == existing.JobAdUrl) return null;
+        if (existing.Status is not (CompanyStatus.Drafted or CompanyStatus.Approved or CompanyStatus.Sent or CompanyStatus.Replied or CompanyStatus.Bounced))
+            return null;
+        var title = lead.JobAdText?.Split('\n')[0].Replace("Titel: ", "") ?? "opslag";
+        return $"  ★ {existing.Name} (står som {existing.Status}) har et nyt opslag: \"{title}\" {lead.JobAdUrl}";
+    }
+
     private static void Merge(Company target, Company src)
     {
         target.Cvr ??= src.Cvr;
@@ -148,9 +163,24 @@ public static class CompanyUpsert
         target.City ??= src.City;
         target.Phone ??= src.Phone;
         target.SourceContactName ??= src.SourceContactName;
-        target.SourceContactEmail ??= src.SourceContactEmail;
+        bool newPosting = target.JobAdUrl is null && src.JobAdUrl is not null;
         target.JobAdUrl ??= src.JobAdUrl;
         target.JobAdText ??= src.JobAdText;
+        // Et opslags egen kontakt-e-mail hører til opslaget; ellers kun hvis vi ikke har en i forvejen
+        target.SourceContactEmail = newPosting && src.SourceContactEmail is not null ? src.SourceContactEmail : target.SourceContactEmail ?? src.SourceContactEmail;
+        // Et nyt opslag giver en virksomhed uden e-mail (eller en styrelse, der kun ansætter via opslag) en ny chance
+        if (newPosting && (target.Status == CompanyStatus.NoEmail
+            || (target.Status == CompanyStatus.Skipped && target.StatusNote == Enrichment.StateEmployer.Note)))
+        {
+            target.Status = CompanyStatus.New;
+            target.StatusNote = "Nyt opslag: søges via opslaget";
+        }
+        else if (newPosting && target.Status == CompanyStatus.Enriched && Discovery.ItJobs.ApplyViaPosting(target))
+        {
+            // Allerede beriget, men endnu ikke skrevet: søg opslaget via dets side frem for at skrive til info@
+            target.ApplyUrl = target.JobAdUrl;
+            target.StatusNote = "Søges via opslaget (ingen e-mail i opslaget): du uploader selv";
+        }
         if (src.ApprovedTrainingPlace) target.ApprovedTrainingPlace = true;
         if (!target.Source.Split('+').Contains(src.Source)) target.Source += "+" + src.Source;
     }

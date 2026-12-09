@@ -68,7 +68,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
                 continue;
             }
             var inArea = leads.Where(l => opts.Discovery.InArea(l.PostalCode)).ToList();
-            var (added, merged) = await CompanyUpsert.UpsertAsync(db, inArea, ct);
+            var (added, merged) = await CompanyUpsert.UpsertAsync(db, inArea, ct, log);
             log($"  ✓ {source.Name}: {added} nye, {merged} kendte opdateret");
         }
         log($"I alt i databasen: {await db.Companies.CountAsync(ct)} virksomheder");
@@ -139,6 +139,14 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
                 if (dup is not null) { c.Status = CompanyStatus.Skipped; c.StatusNote = $"Dublet af {dup.Name}"; }
                 else if (c.NoUnsolicited && c.JobAdUrl is null) { c.Status = CompanyStatus.DoNotContact; c.StatusNote = "Frabeder sig uopfordrede ansøgninger"; }
+                else if (ItJobs.ApplyViaPosting(c))
+                {
+                    // Opslag uden e-mail: søges via opslagets egen side. Du godkender udkastet og uploader CV og ansøgning.
+                    c.ApplyUrl = c.JobAdUrl;
+                    c.Status = CompanyStatus.Enriched;
+                    c.StatusNote = "Søges via opslaget (ingen e-mail i opslaget): du uploader selv";
+                    withEmail++;
+                }
                 else if (candidates.Count == 0) { c.Status = CompanyStatus.NoEmail; c.StatusNote = crawl?.Error ?? (site is null ? "Ingen hjemmeside fundet" : "Ingen e-mail på hjemmesiden"); }
                 else { c.Status = CompanyStatus.Enriched; withEmail++; }
                 done++;
@@ -236,6 +244,8 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
     {
         int p = 0;
         if (c.JobAdUrl is not null) p += 60;
+        // Elevplads i eget speciale før elevplads i anden IT før et almindeligt job
+        p += ItJobs.KindOf(c) switch { PostingKind.ProgrammingApprentice => 30, PostingKind.OtherItApprentice => 15, _ => 0 };
         if (c.ApprovedTrainingPlace) p += 40;
         // Har uddannet programmeringslærlinge før (lærepladsen.dk): de ved, hvad en elev kræver, og er de bedste bud
         var hs = c.HiringSignal ?? "";

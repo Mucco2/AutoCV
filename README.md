@@ -85,7 +85,17 @@ LinkedIn, Jobnet og The Hub må ikke scrapes (vilkår og login), men de sender g
 - **Jobnet:** log ind med MitID → **Jobagent** → søgeord "datatekniker", "programmør", "udvikler", område Hovedstaden/Sjælland → e-mail.
 - **Jobindex:** en jobagent for "udvikler" i Storkøbenhavn virker også.
 
-Kun elevopslag til programmering/udvikling besvares som "svar på opslag". Andre elevopslag (fx salgselev) bliver et signal om, at firmaet uddanner elever, og firmaet kan så få en uopfordret IT-ansøgning.
+**Hvilke opslag søges?** Alle IT-opslag i området, både fra Jobindex/IT-Jobbank og fra jobagent-mails, sorteret efter titlen:
+
+| Slags | Eksempel | Ansøgningen |
+|---|---|---|
+| Elev i programmering | "Elev som datatekniker, programmering" | svarer på opslaget (højest prioritet) |
+| Elev i anden IT | "IT-supporterelev", "Datatekniker-elev, infrastruktur" | siger ærligt, at du læser programmering og gerne skifter speciale |
+| IT-job | "IT-supporter", "Junior .NET-udvikler", "Systemadministrator" | søger stillingen, ærlig om at du er elev i 3. år, og nævner restaftale med AUB-refusion |
+
+Senior-, leder-, specialist- og arkitektstillinger springes over, og det samme gælder stillinger, der kræver et universitetsstudie (studentermedhjælper, ph.d., ingeniør). Claude vurderer desuden kravene i opslaget og dropper dem, du ikke realistisk kan få. Andre elevopslag (fx salgselev) bliver et signal om, at firmaet uddanner elever.
+
+Står der en e-mail i opslaget, sendes ansøgningen dertil. Ellers bliver den en **webformular-ansøgning**: du godkender udkastet, åbner opslaget, uploader CV og ansøgning og trykker **Markér som søgt**. Har et firma uden e-mail eller en styrelse et nyt opslag, kommer det i spil igen. Har du allerede søgt firmaet, skriver `discover` en ★-linje med opslaget i stedet (én ansøgning pr. firma).
 
 ### 4. (Valgfrit) CVR-adgang: flere tusinde IT-firmaer
 Gratis, men Erhvervsstyrelsen skal oprette dig. Send en mail til **cvrselvbetjening@erst.dk**:

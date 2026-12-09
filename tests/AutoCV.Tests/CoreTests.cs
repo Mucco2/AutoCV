@@ -408,18 +408,126 @@ public class JobAlertTests
     }
 }
 
-public class ItApprenticeshipFilterTests
+public class ItJobsTests
 {
     [Theory]
-    [InlineData("Elev som datatekniker med speciale i programmering", true)]
-    [InlineData("IT-elev til vores udviklingsteam", true)]
-    [InlineData("Lærling – softwareudvikler", true)]
-    [InlineData("Bliv salgselev hos Synoptik", false)]
-    [InlineData("Administrativ kontorelev til Letbanen", false)]
-    [InlineData("Bliv IT Supporter elev hos itm8", false)]   // anden uddannelse
-    [InlineData("Finmekanikerlærling til DTU Construct", false)]
-    public void Only_programming_apprenticeships_count_as_job_ads(string title, bool expected) =>
-        Assert.Equal(expected, JobAlertEmailSource.IsItApprenticeship(title));
+    [InlineData("Elev som datatekniker med speciale i programmering", PostingKind.ProgrammingApprentice)]
+    [InlineData("IT-elev til vores udviklingsteam", PostingKind.ProgrammingApprentice)]
+    [InlineData("Lærling – softwareudvikler", PostingKind.ProgrammingApprentice)]
+    [InlineData("Bliv IT Supporter elev hos itm8", PostingKind.OtherItApprentice)]
+    [InlineData("Datatekniker-elev med speciale i infrastruktur", PostingKind.OtherItApprentice)]
+    [InlineData("Junior .NET-udvikler", PostingKind.ItJob)]
+    [InlineData("IT-supporter til vores servicedesk", PostingKind.ItJob)]
+    [InlineData("Systemadministrator", PostingKind.ItJob)]
+    [InlineData("Bliv salgselev hos Synoptik", PostingKind.None)]
+    [InlineData("Administrativ kontorelev til Letbanen", PostingKind.None)]
+    [InlineData("Finmekanikerlærling til DTU Construct", PostingKind.None)]
+    [InlineData("Senior Backend Developer (C#)", PostingKind.None)]
+    [InlineData("IT-projektleder", PostingKind.None)]
+    [InlineData("Udviklingschef", PostingKind.None)]
+    [InlineData("Cloud Architect", PostingKind.None)]
+    [InlineData("Studentermedhjælper til IT-afdelingen", PostingKind.None)]
+    [InlineData("Servicetekniker til elevatorer", PostingKind.None)]
+    [InlineData("Make it happen – kundeservicemedarbejder", PostingKind.None)]
+    [InlineData("IT-supportelev - IT Service", PostingKind.OtherItApprentice)]
+    [InlineData("Junior udvikler med relevant uddannelse", PostingKind.ItJob)]
+    [InlineData("Erfaren Fullstack Udvikler", PostingKind.None)]
+    [InlineData("Forretningsudvikler med fokus på IT", PostingKind.None)]
+    [InlineData("Adjunkt eller Lektor i Cybersikkerhed", PostingKind.None)]
+    [InlineData("Netværks Test Ingeniør", PostingKind.None)]
+    [InlineData("Infrastrukturspecialist til storage", PostingKind.None)]
+    [InlineData("Finance Assistant til IT-virksomhed", PostingKind.None)]
+    public void Postings_are_sorted_by_title(string title, PostingKind expected) =>
+        Assert.Equal(expected, ItJobs.Classify(title));
+
+    [Fact]
+    public void A_source_can_say_it_is_an_apprenticeship_even_if_the_title_does_not() =>
+        Assert.Equal(PostingKind.OtherItApprentice, ItJobs.Classify("IT-supporter", isApprenticeship: true));
+
+    [Fact]
+    public void The_kind_is_read_back_from_the_stored_ad_text()
+    {
+        var c = new Company { Name = "A", Source = "jobindex", JobAdText = ItJobs.AdText("IT-supporter", PostingKind.ItJob, "Ishøj", "Tekst") };
+        Assert.Equal(PostingKind.ItJob, ItJobs.KindOf(c));
+        Assert.Equal(PostingKind.OtherItApprentice, ItJobs.KindOf(new Company { Name = "B", Source = "x", JobAdText = "Titel: IT-supporter elev\nOmråde: Køge" }));
+        Assert.Equal(PostingKind.None, ItJobs.KindOf(new Company { Name = "C", Source = "laerepladsen", JobAdText = "Elevplads i programmering" }));
+    }
+
+    [Fact]
+    public void Recruitment_systems_are_not_company_websites()
+    {
+        Assert.True(ItJobs.IsAtsHost("candidate.hr-manager.net"));
+        Assert.True(ItJobs.IsAtsHost("acme.emply.net"));
+        Assert.True(ItJobs.IsAtsHost("www.jobindex.dk"));
+        Assert.False(ItJobs.IsAtsHost("www.acme.dk"));
+        Assert.False(ItJobs.IsAtsHost("notemply.net"));
+    }
+
+    [Fact]
+    public void A_posting_without_an_email_is_applied_for_via_the_posting()
+    {
+        Assert.True(ItJobs.ApplyViaPosting(new Company { Name = "A", Source = "jobindex", JobAdUrl = "https://www.jobindex.dk/vis-job/1" }));
+        // Opslaget nævner selv adressen: send på mail
+        Assert.False(ItJobs.ApplyViaPosting(new Company { Name = "B", Source = "jobindex", JobAdUrl = "https://www.jobindex.dk/vis-job/2",
+            SourceContactEmail = "job@acme.dk", JobAdText = "Titel: IT-supporter\nSend ansøgning til job@acme.dk" }));
+        // En gammel, generel kontakt fra en anden kilde (fx dtu@dtu.dk), som opslaget ikke nævner: søg via opslaget
+        Assert.True(ItJobs.ApplyViaPosting(new Company { Name = "B2", Source = "laerepladsen+jobindex", JobAdUrl = "https://www.jobindex.dk/vis-job/3",
+            SourceContactEmail = "info@acme.dk", JobAdText = "Titel: IT-supportelev\nSøg via knappen" }));
+        Assert.False(ItJobs.ApplyViaPosting(new Company { Name = "C", Source = "laerepladsen", JobAdUrl = "https://www.laerepladsen.dk" }));
+        Assert.False(ItJobs.ApplyViaPosting(new Company { Name = "D", Source = "cvr" }));
+    }
+
+    [Fact]
+    public void Apprenticeships_in_the_own_speciale_come_before_other_postings()
+    {
+        Company With(string title, PostingKind k) => new() { Name = title, Source = "jobindex", JobAdUrl = "u", JobAdText = ItJobs.AdText(title, k, null, null) };
+        var prog = Pipeline.Priority(With("Elev programmering", PostingKind.ProgrammingApprentice));
+        var other = Pipeline.Priority(With("IT-supporter elev", PostingKind.OtherItApprentice));
+        var job = Pipeline.Priority(With("IT-supporter", PostingKind.ItJob));
+        Assert.True(prog > other && other > job);
+        Assert.True(job > Pipeline.Priority(new Company { Name = "Uopfordret", Source = "cvr" }));
+    }
+
+    [Fact]
+    public void The_letter_is_angled_to_the_kind_of_posting()
+    {
+        var job = new Company { Name = "Acme", Source = "jobindex", JobAdUrl = "u", JobAdText = ItJobs.AdText("IT-supporter", PostingKind.ItJob, null, null) };
+        Assert.Contains("ikke en elevplads", Prompts.BuildCompanyMessage(job, []));
+        var other = new Company { Name = "Acme", Source = "jobindex", JobAdUrl = "u", JobAdText = ItJobs.AdText("IT-supporter elev", PostingKind.OtherItApprentice, null, null) };
+        Assert.Contains("skifter speciale", Prompts.BuildCompanyMessage(other, []));
+        var prog = new Company { Name = "Acme", Source = "jobindex", JobAdUrl = "u", JobAdText = ItJobs.AdText("Elev programmering", PostingKind.ProgrammingApprentice, null, null) };
+        Assert.DoesNotContain("skifter speciale", Prompts.BuildCompanyMessage(prog, []));
+    }
+
+    [Fact]
+    public async Task A_new_posting_revives_a_company_without_email_and_is_reported_for_one_already_applied_to()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"autocv-test-{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var db = AppDb.Create(path);
+            db.Companies.AddRange(
+                new Company { Name = "Uden Mail ApS", Source = "laerepladsen", Status = CompanyStatus.NoEmail },
+                new Company { Name = "Søgt ApS", Source = "laerepladsen", Status = CompanyStatus.Sent },
+                new Company { Name = "Nej Tak ApS", Source = "laerepladsen", Status = CompanyStatus.DoNotContact });
+            await db.SaveChangesAsync();
+            var notes = new List<string>();
+            Company Ad(string name) => new() { Name = name, Source = "jobindex", JobAdUrl = "https://www.jobindex.dk/vis-job/" + name.Length,
+                JobAdText = ItJobs.AdText("IT-supporter", PostingKind.ItJob, null, null) };
+            await CompanyUpsert.UpsertAsync(db, [Ad("Uden Mail ApS"), Ad("Søgt ApS"), Ad("Nej Tak ApS")], default, notes.Add);
+
+            Assert.Equal(CompanyStatus.New, db.Companies.Single(c => c.Name == "Uden Mail ApS").Status);
+            Assert.Equal(CompanyStatus.Sent, db.Companies.Single(c => c.Name == "Søgt ApS").Status);
+            Assert.Equal(CompanyStatus.DoNotContact, db.Companies.Single(c => c.Name == "Nej Tak ApS").Status);
+            Assert.Contains(notes, n => n.Contains("Søgt ApS") && n.Contains("IT-supporter"));
+            Assert.DoesNotContain(notes, n => n.Contains("Nej Tak") || n.Contains("Uden Mail"));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Delete(path);
+        }
+    }
 }
 
 public class TestModeToggleTests
@@ -549,6 +657,14 @@ public class InboxTextTests
         var fromBot = Mail("Re: Datatekniker-elev");
         fromBot.From.Add(new MimeKit.MailboxAddress("Acme AI Assistant from Acme", "support@acme.dk"));
         Assert.True(InboxChecker.IsAutoReply(fromBot, "Tak for din besked."));
+        var aiFra = Mail("Re: Datatekniker-elev");
+        aiFra.From.Add(new MimeKit.MailboxAddress("Acme AI fra Acme", "info@acme.dk"));
+        Assert.True(InboxChecker.IsAutoReply(aiFra, "Hej Alex"));
+        Assert.True(InboxChecker.IsAutoReply(Mail("Re: Datatekniker-elev"),
+            "Hej Alex Tak fordi du skrev til os. Vi håber, du fik den hjælp, du havde brug for. Vil du give os din feedback?"));
+        var person = Mail("Re: Datatekniker-elev");
+        person.From.Add(new MimeKit.MailboxAddress("Aino Hansen", "ah@acme.dk"));
+        Assert.False(InboxChecker.IsAutoReply(person, "Hej Alex, tak for din ansøgning."));
     }
 
     [Theory]

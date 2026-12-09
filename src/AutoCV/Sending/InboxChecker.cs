@@ -25,11 +25,11 @@ public sealed partial class InboxChecker(MailOptions opts)
     // så de genkendes på de første linjer i teksten (fx "Dette er en automatisk genereret besked", "THIS IS AN AUTO REPLY",
     // eller kundeservicens kvittering "registreret den med sagsnummer CAS-…"). Kundeservice-bots præsenterer sig selv
     // ("Jeg er e-conomics AI-assistent …"), og deres svar betyder, at ansøgningen ikke er nået til et menneske.
-    [GeneratedRegex(@"\bsagsnummer\b|\bsagsnr\b|oprettet (en )?sag\b|\b(case|ticket) (number|nr|#)|automatisk(t)? (genereret|sendt|besked|svar)|\bautosvar\b|\bauto[- ]?reply\b|automatic reply|automated (message|response|reply)|automatically generated|\b(jeg er|I am|I'm)\s+(\S+\s+){0,2}(AI|virtuel(le)?|virtual|digital(e)?)[- ]?(assistent|assistant|chatbot)\b|vurd[eé]r (din|jeres) samtale|rate (your|the) conversation", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bsagsnummer\b|\bsagsnr\b|oprettet (en )?sag\b|\b(case|ticket) (number|nr|#)|automatisk(t)? (genereret|sendt|besked|svar)|\bautosvar\b|\bauto[- ]?reply\b|automatic reply|automated (message|response|reply)|automatically generated|\b(jeg er|I am|I'm)\s+(\S+\s+){0,2}(AI|virtuel(le)?|virtual|digital(e)?)[- ]?(assistent|assistant|chatbot)\b|vurd[eé]r (din|jeres) samtale|rate (your|the) conversation|give os (din |jeres )?feedback|vi håber,? (at )?du fik den hjælp|how did we do|rate your experience", RegexOptions.IgnoreCase)]
     private static partial Regex AutoReplyBodyRx();
 
-    // Afsendernavnet afslører supportbots, fx "Mouseflow AI Assistant from Mouseflow"
-    [GeneratedRegex(@"\bAI[- ]?(assistant|assistent|agent)\b", RegexOptions.IgnoreCase)]
+    // Afsendernavnet afslører supportbots, fx "Mouseflow AI Assistant from Mouseflow" eller "e-conomic AI fra e-conomic"
+    [GeneratedRegex(@"\bAI[- ]?(assistant|assistent|agent)\b|(?-i:\bAI\b)", RegexOptions.IgnoreCase)]
     private static partial Regex BotSenderRx();
 
     // "Din mail er videresendt til René i cc" / "I have forwarded your email onto our development department":

@@ -90,7 +90,7 @@ LinkedIn, Jobnet og The Hub må ikke scrapes (vilkår og login), men de sender g
 | Slags | Eksempel | Vinkel i ansøgningen |
 |---|---|---|
 | Elev i programmering | "Elev som datatekniker, programmering" | svarer på opslaget (højest prioritet) |
-| Elev i anden IT | "IT-supporterelev", "Datatekniker-elev, infrastruktur" | siger ærligt, at du læser programmering og gerne skifter speciale |
+| Elev i andet speciale | "IT-supporterelev", "Datatekniker-elev, infrastruktur" | søges ikke: du er programmør og skifter ikke speciale |
 | IT-job | "IT-supporter", "Junior .NET-udvikler", "Systemadministrator" | søger stillingen, ærlig om at du er elev i 3. år, og nævner restaftale med AUB-refusion |
 
 Senior-, leder-, specialist- og arkitektstillinger springes over, og det samme gælder stillinger, der kræver et universitetsstudie (studentermedhjælper, ph.d., ingeniør). Andre elevopslag (fx salgselev) bliver et signal om, at firmaet uddanner elever. Hvor Jobindex eller IT-Jobbank kun viser en teaser, henter AutoCV selve annoncen bag "Se jobbet".

@@ -6,12 +6,13 @@ namespace AutoCV.Discovery;
 /// <summary>Hvilken slags jobopslag det er. Afgør om AutoCV søger det, og hvordan ansøgningen vinkles.</summary>
 public enum PostingKind
 {
-    /// <summary>Ikke IT, en senior-/lederstilling eller en stilling for universitetsstuderende: søges ikke.</summary>
+    /// <summary>
+    /// Søges ikke: ikke IT, en senior-/lederstilling, en stilling for universitetsstuderende, eller en elevplads i et andet
+    /// speciale (IT-supporter, infrastruktur …), fordi eleven er programmør og ikke skifter speciale.
+    /// </summary>
     None,
     /// <summary>Elev/lærling i programmering eller udvikling: elevens eget speciale.</summary>
     ProgrammingApprentice,
-    /// <summary>Elev/lærling i anden IT (infrastruktur, IT-supporter …): eleven er åben for at skifte speciale.</summary>
-    OtherItApprentice,
     /// <summary>Almindeligt IT-job, også fuldtid: eleven søger det ærligt som datatekniker-elev i 3. år.</summary>
     ItJob,
 }
@@ -68,24 +69,23 @@ public static partial class ItJobs
         if (string.IsNullOrWhiteSpace(title) || !ItRx().IsMatch(title) || NotItRx().IsMatch(title)) return PostingKind.None;
         if (SeniorRx().IsMatch(title) || UniversityRx().IsMatch(title)) return PostingKind.None;
         if (!isApprenticeship && !ApprenticeRx().IsMatch(title)) return PostingKind.ItJob;
+        // En elevplads i et andet speciale kræver, at eleven skifter uddannelse: det gør han ikke
         return ProgrammingRx().IsMatch(title) && !OtherItRx().IsMatch(title)
             ? PostingKind.ProgrammingApprentice
-            : PostingKind.OtherItApprentice;
+            : PostingKind.None;
     }
 
     public static string Label(PostingKind kind) => kind switch
     {
         PostingKind.ProgrammingApprentice => "Elev/lærling i programmering",
-        PostingKind.OtherItApprentice => "Elev/lærling i IT (ikke programmering)",
         PostingKind.ItJob => "IT-job (ikke en elevplads)",
         _ => "Andet",
     };
 
-    /// <summary>Elevpladser i eget speciale først, så andre elevpladser, så almindelige job.</summary>
+    /// <summary>Elevpladser i eget speciale først, så almindelige job.</summary>
     public static int Rank(PostingKind kind) => kind switch
     {
-        PostingKind.ProgrammingApprentice => 3,
-        PostingKind.OtherItApprentice => 2,
+        PostingKind.ProgrammingApprentice => 2,
         PostingKind.ItJob => 1,
         _ => 0,
     };

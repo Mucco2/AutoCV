@@ -288,8 +288,8 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
     {
         int p = 0;
         if (c.JobAdUrl is not null) p += 60;
-        // Elevplads i eget speciale før elevplads i anden IT før et almindeligt job
-        p += ItJobs.KindOf(c) switch { PostingKind.ProgrammingApprentice => 30, PostingKind.OtherItApprentice => 15, _ => 0 };
+        // Elevplads i eget speciale før et almindeligt job
+        if (ItJobs.KindOf(c) == PostingKind.ProgrammingApprentice) p += 30;
         if (c.ApprovedTrainingPlace) p += 40;
         // Har uddannet programmeringslærlinge før (lærepladsen.dk): de ved, hvad en elev kræver, og er de bedste bud
         var hs = c.HiringSignal ?? "";

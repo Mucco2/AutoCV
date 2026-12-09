@@ -149,11 +149,6 @@ public static class Prompts
     /// <summary>Hvordan ansøgningen vinkles, når opslaget ikke er en elevplads i elevens eget speciale.</summary>
     public static string? PostingInstruction(Discovery.PostingKind kind) => kind switch
     {
-        Discovery.PostingKind.OtherItApprentice =>
-            "Opslaget er en elev-/lærlingeplads i IT, men ikke i programmering (fx infrastruktur eller IT-support). " +
-            "Skriv ærligt og kort, at eleven er i gang med datatekniker med speciale i programmering og gerne skifter speciale " +
-            "for at få pladsen. Fremhæv det fra profilen, der passer til opslaget (fx drift, servere, netværk, cloud, Docker, " +
-            "fejlfinding, support og kundekontakt), uden at påstå erfaring, eleven ikke har.",
         Discovery.PostingKind.ItJob =>
             "Opslaget er et almindeligt job, ikke en elevplads. Søg stillingen og svar på kravene, men vær ærlig om, at eleven er " +
             "datatekniker-elev (se profilen for, hvor langt eleven er) og ikke færdiguddannet. Nævn kort, at stillingen også kan laves som en uddannelsesaftale " +

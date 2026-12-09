@@ -77,7 +77,7 @@ public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claud
                     c.JobAdText = ItJobs.AdText(j.Title, kind, j.Location, $"(Opslag fundet via {site}-jobagent. Søg via linket.)");
                 }
                 else if (j.IsApprenticeship)
-                    c.HiringSignal = $"Tager elever: opslag \"{j.Title}\" ({site}-jobagent) – ikke en IT-læreplads, men de uddanner elever";
+                    c.HiringSignal = $"Tager elever: opslag \"{j.Title}\" ({site}-jobagent) – ikke en læreplads i programmering, men de uddanner elever";
                 result.Add(c);
                 kept++;
             }

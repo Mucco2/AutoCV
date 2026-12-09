@@ -459,8 +459,8 @@ public class ItJobsTests
     [InlineData("Elev som datatekniker med speciale i programmering", PostingKind.ProgrammingApprentice)]
     [InlineData("IT-elev til vores udviklingsteam", PostingKind.ProgrammingApprentice)]
     [InlineData("Lærling – softwareudvikler", PostingKind.ProgrammingApprentice)]
-    [InlineData("Bliv IT Supporter elev hos itm8", PostingKind.OtherItApprentice)]
-    [InlineData("Datatekniker-elev med speciale i infrastruktur", PostingKind.OtherItApprentice)]
+    [InlineData("Bliv IT Supporter elev hos itm8", PostingKind.None)]   // andet speciale: han skifter ikke
+    [InlineData("Datatekniker-elev med speciale i infrastruktur", PostingKind.None)]
     [InlineData("Junior .NET-udvikler", PostingKind.ItJob)]
     [InlineData("IT-supporter til vores servicedesk", PostingKind.ItJob)]
     [InlineData("Systemadministrator", PostingKind.ItJob)]
@@ -474,7 +474,7 @@ public class ItJobsTests
     [InlineData("Studentermedhjælper til IT-afdelingen", PostingKind.None)]
     [InlineData("Servicetekniker til elevatorer", PostingKind.None)]
     [InlineData("Make it happen – kundeservicemedarbejder", PostingKind.None)]
-    [InlineData("IT-supportelev - IT Service", PostingKind.OtherItApprentice)]
+    [InlineData("IT-supportelev - IT Service", PostingKind.None)]
     [InlineData("Junior udvikler med relevant uddannelse", PostingKind.ItJob)]
     [InlineData("Erfaren Fullstack Udvikler", PostingKind.None)]
     [InlineData("Forretningsudvikler med fokus på IT", PostingKind.None)]
@@ -486,15 +486,20 @@ public class ItJobsTests
         Assert.Equal(expected, ItJobs.Classify(title));
 
     [Fact]
-    public void A_source_can_say_it_is_an_apprenticeship_even_if_the_title_does_not() =>
-        Assert.Equal(PostingKind.OtherItApprentice, ItJobs.Classify("IT-supporter", isApprenticeship: true));
+    public void A_source_can_say_it_is_an_apprenticeship_even_if_the_title_does_not()
+    {
+        Assert.Equal(PostingKind.ProgrammingApprentice, ItJobs.Classify("Softwareudvikler", isApprenticeship: true));
+        Assert.Equal(PostingKind.None, ItJobs.Classify("IT-supporter", isApprenticeship: true));
+    }
 
     [Fact]
     public void The_kind_is_read_back_from_the_stored_ad_text()
     {
         var c = new Company { Name = "A", Source = "jobindex", JobAdText = ItJobs.AdText("IT-supporter", PostingKind.ItJob, "Ishøj", "Tekst") };
         Assert.Equal(PostingKind.ItJob, ItJobs.KindOf(c));
-        Assert.Equal(PostingKind.OtherItApprentice, ItJobs.KindOf(new Company { Name = "B", Source = "x", JobAdText = "Titel: IT-supporter elev\nOmråde: Køge" }));
+        Assert.Equal(PostingKind.None, ItJobs.KindOf(new Company { Name = "B", Source = "x", JobAdText = "Titel: IT-supporter elev\nOmråde: Køge" }));
+        // Gamle opslag gemt som "elev i anden IT" læses ud fra titlen: de søges ikke længere
+        Assert.Equal(PostingKind.None, ItJobs.KindOf(new Company { Name = "B2", Source = "x", JobAdText = "Titel: IT-supportelev\nType: Elev/lærling i IT (ikke programmering)" }));
         Assert.Equal(PostingKind.ProgrammingApprentice, ItJobs.KindOf(new Company { Name = "C", Source = "laerepladsen", JobAdText = "Elevplads i programmering" }));
         Assert.Equal(PostingKind.None, ItJobs.KindOf(new Company { Name = "D", Source = "manual", JobAdText = "Opslag sat op i hånden" }));
     }
@@ -528,9 +533,8 @@ public class ItJobsTests
     {
         Company With(string title, PostingKind k) => new() { Name = title, Source = "jobindex", JobAdUrl = "u", JobAdText = ItJobs.AdText(title, k, null, null) };
         var prog = Pipeline.Priority(With("Elev programmering", PostingKind.ProgrammingApprentice));
-        var other = Pipeline.Priority(With("IT-supporter elev", PostingKind.OtherItApprentice));
         var job = Pipeline.Priority(With("IT-supporter", PostingKind.ItJob));
-        Assert.True(prog > other && other > job);
+        Assert.True(prog > job);
         Assert.True(job > Pipeline.Priority(new Company { Name = "Uopfordret", Source = "cvr" }));
     }
 
@@ -539,8 +543,7 @@ public class ItJobsTests
     {
         var job = new Company { Name = "Acme", Source = "jobindex", JobAdUrl = "u", JobAdText = ItJobs.AdText("IT-supporter", PostingKind.ItJob, null, null) };
         Assert.Contains("ikke en elevplads", Prompts.BuildCompanyMessage(job, []));
-        var other = new Company { Name = "Acme", Source = "jobindex", JobAdUrl = "u", JobAdText = ItJobs.AdText("IT-supporter elev", PostingKind.OtherItApprentice, null, null) };
-        Assert.Contains("skifter speciale", Prompts.BuildCompanyMessage(other, []));
+        Assert.DoesNotContain("skift", Prompts.BuildCompanyMessage(job, []));
         var prog = new Company { Name = "Acme", Source = "jobindex", JobAdUrl = "u", JobAdText = ItJobs.AdText("Elev programmering", PostingKind.ProgrammingApprentice, null, null) };
         Assert.DoesNotContain("skifter speciale", Prompts.BuildCompanyMessage(prog, []));
     }
@@ -903,11 +906,11 @@ public class PostingRouteTests
         var posting = new Company
         {
             Name = "Acme", Source = "jobindex", Status = CompanyStatus.Enriched, JobAdUrl = "https://www.jobindex.dk/vis-job/h1",
-            JobAdText = ItJobs.AdText("IT-supporter elev", PostingKind.OtherItApprentice, "Køge", null),
+            JobAdText = ItJobs.AdText("Elev som datatekniker, programmering", PostingKind.ProgrammingApprentice, "Køge", null),
         };
         Assert.True(Pipeline.RouteToPostings(posting));
         Assert.Equal(CompanyStatus.Posting, posting.Status);
-        Assert.Equal("IT-supporter elev", ItJobs.TitleOf(posting));
+        Assert.Equal("Elev som datatekniker, programmering", ItJobs.TitleOf(posting));
 
         var unsolicited = new Company { Name = "Beta", Source = "laerepladsen", Status = CompanyStatus.Enriched };
         Assert.False(Pipeline.RouteToPostings(unsolicited));

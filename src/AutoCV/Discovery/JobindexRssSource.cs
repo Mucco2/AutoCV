@@ -96,7 +96,7 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
                         byKey[key] = c;
                     }
 
-                    // Ét opslag pr. virksomhed (én ansøgning pr. virksomhed): elevplads i programmering før anden IT før job
+                    // Ét opslag pr. virksomhed (én ansøgning pr. virksomhed): elevplads i programmering før job
                     if (ItJobs.Rank(kind) > ItJobs.Rank(kindOf.GetValueOrDefault(key)))
                     {
                         if (ItJobs.TitleOf(c) is { } replaced) AddSignal(c, replaced, host);
@@ -138,7 +138,7 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
         var kinds = byKey.Keys.Select(k => kindOf.GetValueOrDefault(k)).Where(k => k != PostingKind.None).ToList();
         log($"Jobindex: {byKey.Count} virksomheder i området, {kinds.Count} med et opslag at søge " +
             $"({kinds.Count(k => k == PostingKind.ProgrammingApprentice)} elev i programmering, " +
-            $"{kinds.Count(k => k == PostingKind.OtherItApprentice)} elev i anden IT, {kinds.Count(k => k == PostingKind.ItJob)} IT-job)");
+            $"{kinds.Count(k => k == PostingKind.ItJob)} IT-job)");
         return byKey.Values.ToList();
     }
 

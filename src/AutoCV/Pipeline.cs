@@ -85,7 +85,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
         var crawler = new WebsiteCrawler(http, opts.Crawl.MaxPagesPerSite, opts.Crawl.DelayMsBetweenPages);
         var guesser = new WebsiteGuesser(http);
-        int done = 0, withEmail = 0;
+        int done = 0, withEmail = 0, postings = 0;
 
         // Løbende kø: N virksomheder crawles samtidig; resultater gemmes én ad gangen (DbContext er ikke trådsikker).
         using var gate = new SemaphoreSlim(Math.Max(1, opts.Crawl.Concurrency));
@@ -139,6 +139,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
 
                 if (dup is not null) { c.Status = CompanyStatus.Skipped; c.StatusNote = $"Dublet af {dup.Name}"; }
                 else if (c.NoUnsolicited && c.JobAdUrl is null) { c.Status = CompanyStatus.DoNotContact; c.StatusNote = "Frabeder sig uopfordrede ansøgninger"; }
+                else if (RouteToPostings(c)) postings++;
                 else if (ItJobs.ApplyViaPosting(c))
                 {
                     // Opslag uden e-mail: søges via opslagets egen side. Du godkender udkastet og uploader CV og ansøgning.
@@ -151,7 +152,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
                 else { c.Status = CompanyStatus.Enriched; withEmail++; }
                 done++;
                 await db.SaveChangesAsync(ct);
-                if (done % 10 == 0 || done == todo.Count) log($"  {done}/{todo.Count} beriget ({withEmail} med e-mail)");
+                if (done % 10 == 0 || done == todo.Count) log($"  {done}/{todo.Count} beriget ({withEmail} med e-mail, {postings} jobopslag til Opslag)");
             }
             finally { dbLock.Release(); }
         }));
@@ -162,6 +163,43 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
     /// så den får ingen: ellers kræver valideringen en modtager, som Claude med rette lader stå tom.
     /// </summary>
     public static IReadOnlyList<string> EmailsForWriting(Company c) => c.ApplyUrl is not null ? [] : CandidateEmails(c);
+
+    public const string PostingNote = "Jobopslag: CV og ansøgning laves i hånden til opslaget (ikke af AutoCV)";
+
+    /// <summary>
+    /// Et jobopslag får sit eget CV og sin egen ansøgning, skrevet i hånden til netop det opslag, og bliver ikke
+    /// skrevet af AutoCV. AutoCV skriver kun de uopfordrede. Sætter status Posting og returnerer true for et opslag.
+    /// </summary>
+    public static bool RouteToPostings(Company c)
+    {
+        if (string.IsNullOrWhiteSpace(c.JobAdText)) return false;
+        c.Status = CompanyStatus.Posting;
+        c.StatusNote = PostingNote;
+        return true;
+    }
+
+    /// <summary>
+    /// Markerer en virksomhed som søgt uden for AutoCV (et opslag, du selv har sendt, eller en formular).
+    /// Tæller som sendt, så den aldrig får en uopfordret mail, men der er ingen mailtråd at følge op i.
+    /// </summary>
+    public async Task<string> MarkAppliedAsync(int companyId, string? how, CancellationToken ct)
+    {
+        await using var db = OpenDb();
+        var c = await db.Companies.Include(x => x.Application).FirstOrDefaultAsync(x => x.Id == companyId, ct);
+        if (c is null) return $"Virksomhed {companyId} findes ikke";
+        if (c.Application?.SentAt is not null) return $"{c.Name} er allerede søgt ({c.Application.SentAt.Value.ToLocalTime():dd.MM.yyyy})";
+        var a = c.Application ??= new Application
+        {
+            CompanyId = c.Id, ToEmail = "", Subject = ItJobs.TitleOf(c) ?? "Ansøgning", Body = "", IsJobAdReply = c.JobAdUrl is not null,
+        };
+        a.ApprovedAt ??= DateTime.UtcNow;
+        a.SentAt = DateTime.UtcNow;
+        a.FollowUpDue = null;
+        c.Status = CompanyStatus.Sent;
+        c.StatusNote = $"Søgt {how ?? (c.JobAdUrl is not null ? "via opslaget" : "via formularen")} {DateTime.Now:dd.MM.yyyy}";
+        await db.SaveChangesAsync(ct);
+        return $"{c.Name}: {c.StatusNote}";
+    }
 
     /// <summary>Adresser AI'en må vælge imellem: kildens egen kontakt + e-mails fra hjemmesiden på virksomhedens domæne.</summary>
     public static List<string> CandidateEmails(Company c)
@@ -339,6 +377,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
             foreach (var c in ordered)
             {
                 if (picked.Count >= limit) break;
+                if (RouteToPostings(c)) { log($"  → {c.Name}: jobopslag, laves i hånden (se Opslag)"); continue; }
                 // Styrelser m.fl. må kun ansætte via opslag (to styrelser har svaret netop det), så spar ansøgningen
                 if (StateEmployer.SkipUnsolicited(c))
                 {

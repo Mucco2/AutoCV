@@ -3,6 +3,7 @@ using AutoCV;
 using AutoCV.Discovery;
 using AutoCV.Enrichment;
 using AutoCV.Web;
+using Microsoft.EntityFrameworkCore;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("da-DK");
 Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -90,6 +91,21 @@ switch (command)
         return;
     case "status":
         foreach (var (k, v) in await pipeline.StatsAsync(cts.Token)) Log($"{k,-14} {v}");
+        return;
+    case "postings":
+        // Jobopslag, der venter på et CV og en ansøgning skrevet i hånden (elevpladser i eget speciale først)
+        await using (var db = pipeline.OpenDb())
+        {
+            var postings = (await db.Companies.Where(c => c.Status == AutoCV.Data.CompanyStatus.Posting).ToListAsync(cts.Token))
+                .OrderByDescending(c => ItJobs.Rank(ItJobs.KindOf(c))).ThenBy(c => c.Name).ToList();
+            foreach (var c in postings)
+                Log($"{c.Id,5}  {c.Name}: {ItJobs.TitleOf(c) ?? "(opslag)"}  [{ItJobs.Label(ItJobs.KindOf(c))}, {c.City}]  {c.JobAdUrl}");
+            Log($"{postings.Count} jobopslag venter.");
+        }
+        return;
+    case "applied":
+        // Markér som søgt uden for AutoCV: --id 12 [--how "via opslaget"]
+        Log(await pipeline.MarkAppliedAsync(Arg("id", 0), ArgStr("how"), cts.Token));
         return;
     case "test-mail":
         // Sender én prøve-mail med CV til dig selv, så du kan se hvordan det ser ud
@@ -187,6 +203,8 @@ switch (command)
               ... -- inbox                                  tjek svar og bounces
               ... -- reply    [--file data/replies.json] [--dry]  svar virksomhederne i samme tråd
               ... -- webform  --id 12 --url https://... [--job]   søg via webformular (AutoCV skriver, du uploader)
+              ... -- postings                               jobopslag, der laves i hånden (skrives ikke af AutoCV)
+              ... -- applied  --id 12 [--how "via opslaget"]   markér som søgt uden for AutoCV
               ... -- export                                 CSV-log (til lærepladsen.dk)
               ... -- status
               ... -- demo                                   prøv dashboardet med opdigtede data (sender intet)

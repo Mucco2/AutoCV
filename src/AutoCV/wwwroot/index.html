@@ -70,6 +70,7 @@
   <button data-tab="overview" class="active">Oversigt</button>
   <button data-tab="review">Review <span class="count" id="cDrafted">0</span></button>
   <button data-tab="approved">Godkendt <span class="count" id="cApproved">0</span></button>
+  <button data-tab="postings">Opslag <span class="count" id="cPosting">0</span></button>
   <button data-tab="sent">Sendt</button>
   <button data-tab="replies">Svar <span class="count" id="cReplied">0</span></button>
   <button data-tab="followups">Opfølgning <span class="count" id="cFollow">0</span></button>
@@ -138,6 +139,12 @@
     <div class="card" id="testInfo" style="margin-bottom:12px"></div>
     <div id="approvedList"></div>
   </section>
+  <section id="postings" class="hidden">
+    <div class="toolbar card">
+      <span>Jobopslag får et CV og en ansøgning skrevet i hånden til netop opslaget, så AutoCV skriver dem ikke. Når du har sendt en, trykker du <b>Markér som søgt</b>, så får virksomheden aldrig også en uopfordret mail.</span>
+    </div>
+    <div id="postingList"></div>
+  </section>
   <section id="sent" class="hidden"><div id="sentList"></div></section>
   <section id="replies" class="hidden"><div id="repliesList"></div></section>
   <section id="followups" class="hidden">
@@ -152,7 +159,7 @@
       <select id="compStatus" onchange="loadCompanies()">
         <option value="">Alle</option><option>New</option><option>Enriched</option><option>NoEmail</option><option>Skipped</option>
         <option>Drafted</option><option>Approved</option><option>Sent</option><option>Replied</option><option>Bounced</option>
-        <option>Rejected</option><option>DoNotContact</option><option>Error</option>
+        <option>Rejected</option><option>DoNotContact</option><option>Error</option><option>Posting</option>
       </select>
       <span class="muted" id="compCount"></span>
     </div>
@@ -199,8 +206,8 @@ async function refreshStats() {
     ? `<b>Testtilstand:</b> mails går til <b>${esc(s.testRecipient)}</b>. Ansøgningerne bliver i køen ("1 test"), så de kan sendes rigtigt bagefter.`
     : `<b>Rigtig afsendelse:</b> godkendte ansøgninger sendes til virksomhederne (hverdage 8–16, 1–4 min mellem hver).`;
   $('#cDrafted').textContent = st.Drafted ?? 0; $('#cApproved').textContent = st.Approved ?? 0;
-  $('#cReplied').textContent = st.Replied ?? 0; $('#cFollow').textContent = st.FollowUpsDue ?? 0;
-  const show = [['Total','Virksomheder'],['New','Nye'],['Enriched','Klar til AI'],['NoEmail','Ingen e-mail'],['Drafted','Til review'],['Approved','Godkendt'],['Sent','Sendt'],['Replied','Svar'],['Skipped','Sprunget over']];
+  $('#cReplied').textContent = st.Replied ?? 0; $('#cFollow').textContent = st.FollowUpsDue ?? 0; $('#cPosting').textContent = st.Posting ?? 0;
+  const show = [['Total','Virksomheder'],['New','Nye'],['Enriched','Klar til AI'],['NoEmail','Ingen e-mail'],['Drafted','Til review'],['Posting','Jobopslag'],['Approved','Godkendt'],['Sent','Sendt'],['Replied','Svar'],['Skipped','Sprunget over']];
   $('#stats').innerHTML = show.map(([k,l]) => `<div class="card stat"><div class="n">${st[k] ?? 0}</div><div class="l">${l}</div></div>`).join('');
   const w = [];
   if (s.demo) { $('#warnings').innerHTML = '<div class="infobox"><b>Demo-tilstand:</b> opdigtede virksomheder og eksempel-eleven Alex Eksempel. Intet bliver sendt.</div>'; return; }
@@ -322,6 +329,20 @@ async function setApplyUrl(id, name) {
   const r = await api(`/api/companies/${id}/applyurl`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ url, jobAd }) });
   alert(r.message + '\n\nKør "Skriv ansøgninger" for at få den skrevet.'); loadCompanies();
 }
+async function loadPostings() {
+  const list = await api('/api/postings');
+  $('#postingList').innerHTML = list.length ? `<table><tr><th>Opslag</th><th>Slags</th><th>Søg</th><th></th></tr>${list.map(p => `
+    <tr><td><b>${esc(p.name)}</b>: ${esc(p.title ?? 'opslag')}<br><span class="muted">${esc(p.city ?? '')}${p.website ? ` · <a href="${esc(p.website)}" target="_blank">${esc(p.website)}</a>` : ''}</span></td>
+    <td>${esc(p.kind)}</td>
+    <td>${p.jobAdUrl ? `<a class="btn ghost" target="_blank" href="${esc(p.jobAdUrl)}">Opslaget ↗</a>` : ''}${p.emails.length ? `<br><span class="muted">${p.emails.map(esc).join('<br>')}</span>` : ''}</td>
+    <td><button class="btn" onclick="markPostingApplied(${p.id}, '${esc(p.name).replace(/'/g, "\\'")}')">✓ Markér som søgt</button>
+      <button class="btn ghost" onclick="post('/api/companies/${p.id}/skip').then(loadPostings).then(refreshStats)">Spring over</button></td></tr>`).join('')}</table>`
+    : '<div class="card muted">Ingen jobopslag venter.</div>';
+}
+async function markPostingApplied(id, name) {
+  if (!confirm(`Har du sendt ansøgningen til ${name}?`)) return;
+  await post(`/api/companies/${id}/applied`); loadPostings(); refreshStats();
+}
 async function loadSent() { $('#sentList').innerHTML = simpleList([...(await api('/api/applications?status=Sent')), ...(await api('/api/applications?status=Bounced'))]); }
 async function loadReplies() { $('#repliesList').innerHTML = simpleList(await api('/api/replies'), a => `<button class="btn bad" onclick="post('/api/applications/${a.id}/donotcontact').then(loadReplies)">Nej tak → aldrig igen</button>`); }
 async function loadFollowups() {
@@ -348,7 +369,7 @@ async function loadCompanies() {
 }
 
 function refreshTab() {
-  ({ review: loadReview, approved: loadApproved, sent: loadSent, replies: loadReplies, followups: loadFollowups, companies: loadCompanies }[tab] ?? (() => {}))();
+  ({ review: loadReview, approved: loadApproved, postings: loadPostings, sent: loadSent, replies: loadReplies, followups: loadFollowups, companies: loadCompanies }[tab] ?? (() => {}))();
 }
 refreshStats(); refreshLog();
 // åbn en fane direkte via URL, fx http://localhost:5080/#review

@@ -495,7 +495,8 @@ public class ItJobsTests
         var c = new Company { Name = "A", Source = "jobindex", JobAdText = ItJobs.AdText("IT-supporter", PostingKind.ItJob, "Ishøj", "Tekst") };
         Assert.Equal(PostingKind.ItJob, ItJobs.KindOf(c));
         Assert.Equal(PostingKind.OtherItApprentice, ItJobs.KindOf(new Company { Name = "B", Source = "x", JobAdText = "Titel: IT-supporter elev\nOmråde: Køge" }));
-        Assert.Equal(PostingKind.None, ItJobs.KindOf(new Company { Name = "C", Source = "laerepladsen", JobAdText = "Elevplads i programmering" }));
+        Assert.Equal(PostingKind.ProgrammingApprentice, ItJobs.KindOf(new Company { Name = "C", Source = "laerepladsen", JobAdText = "Elevplads i programmering" }));
+        Assert.Equal(PostingKind.None, ItJobs.KindOf(new Company { Name = "D", Source = "manual", JobAdText = "Opslag sat op i hånden" }));
     }
 
     [Fact]
@@ -891,5 +892,90 @@ public class MailDomainCheckTests
         var dns = new MailDomainCheck();
         Assert.NotEqual(true, await dns.CanReceiveAsync("post@stavefejl.invalid"));
         Assert.NotEqual(false, await dns.CanReceiveAsync("someone@gmail.com"));
+    }
+}
+
+public class PostingRouteTests
+{
+    [Fact]
+    public void A_posting_goes_to_the_hand_written_list_and_an_unsolicited_lead_stays_in_the_writing_queue()
+    {
+        var posting = new Company
+        {
+            Name = "Acme", Source = "jobindex", Status = CompanyStatus.Enriched, JobAdUrl = "https://www.jobindex.dk/vis-job/h1",
+            JobAdText = ItJobs.AdText("IT-supporter elev", PostingKind.OtherItApprentice, "Køge", null),
+        };
+        Assert.True(Pipeline.RouteToPostings(posting));
+        Assert.Equal(CompanyStatus.Posting, posting.Status);
+        Assert.Equal("IT-supporter elev", ItJobs.TitleOf(posting));
+
+        var unsolicited = new Company { Name = "Beta", Source = "laerepladsen", Status = CompanyStatus.Enriched };
+        Assert.False(Pipeline.RouteToPostings(unsolicited));
+        Assert.Equal(CompanyStatus.Enriched, unsolicited.Status);
+    }
+
+    [Fact]
+    public async Task Marking_a_posting_applied_counts_as_sent_with_no_follow_up_mail()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "AutoCV.slnx"))) root = root.Parent!;
+        var path = Path.Combine(Path.GetTempPath(), $"autocv-posting-{Guid.NewGuid():N}.db");
+        try
+        {
+            int fresh, drafted;
+            await using (var db = AppDb.Create(path))
+            {
+                var a = new Company { Name = "Acme", Source = "jobindex", Status = CompanyStatus.Posting, JobAdUrl = "https://x.example/1", JobAdText = "Titel: Elev i IT-support" };
+                var b = new Company { Name = "Beta", Source = "jobindex", Status = CompanyStatus.Posting, JobAdUrl = "https://x.example/2", JobAdText = "Titel: IT-supporter" };
+                db.Companies.AddRange(a, b);
+                await db.SaveChangesAsync();
+                db.Applications.Add(new Application { CompanyId = b.Id, ToEmail = "", Subject = "gammelt udkast", Body = "x" });
+                await db.SaveChangesAsync();
+                (fresh, drafted) = (a.Id, b.Id);
+            }
+            var opts = new AutoCvOptions { DatabasePath = path };
+            var pipeline = new Pipeline(opts, new CvrOptions(), new Paths(root.FullName), new HttpClient());
+
+            Assert.Contains("Søgt via opslaget", await pipeline.MarkAppliedAsync(fresh, null, default));
+            Assert.Contains("Søgt via opslaget", await pipeline.MarkAppliedAsync(drafted, null, default));
+            Assert.Contains("allerede søgt", await pipeline.MarkAppliedAsync(fresh, null, default));
+
+            await using var check = AppDb.Create(path);
+            Assert.All(check.Companies, c => Assert.Equal(CompanyStatus.Sent, c.Status));
+            Assert.Equal(2, check.Applications.Count());
+            Assert.All(check.Applications, x => { Assert.NotNull(x.SentAt); Assert.Null(x.FollowUpDue); Assert.True(x.IsJobAdReply || x.Subject == "gammelt udkast"); });
+            Assert.Equal("Elev i IT-support", check.Applications.Single(x => x.CompanyId == fresh).Subject);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Delete(path);
+        }
+    }
+}
+
+public class ExternalAdLinkTests
+{
+    private static AngleSharp.Dom.IDocument Doc(string html) => new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
+
+    [Fact]
+    public void Finds_the_full_ad_behind_se_jobbet_and_skips_links_to_other_ads()
+    {
+        var page = new Uri("https://www.jobindex.dk/vis-job/h1718873");
+        var doc = Doc("""
+            <a href="/c?t=h1719741&amp;ctx=w">Se jobbet</a>
+            <a href="https://acme.recruiting.example/vacancy/23" target="_blank"> Se jobbet </a>
+            """);
+        Assert.Equal("https://acme.recruiting.example/vacancy/23", JobindexRssSource.ExternalAdLink(doc, page));
+        Assert.Null(JobindexRssSource.ExternalAdLink(Doc("""<a href="/c?t=h1&amp;ctx=w">Se jobbet</a><a href="https://x.example">Læs mere</a>"""), page));
+    }
+
+    [Fact]
+    public void On_it_jobbank_the_full_ad_is_a_jobannonce_page_on_the_same_site()
+    {
+        var page = new Uri("https://www.it-jobbank.dk/vis-job/h1722333");
+        var doc = Doc("""<a href="https://www.it-jobbank.dk/jobannonce/h1722333/elev">Se annonce</a>""");
+        Assert.Equal("https://www.it-jobbank.dk/jobannonce/h1722333/elev", JobindexRssSource.ExternalAdLink(doc, page));
+        Assert.True(ItJobs.IsAtsHost("techcollege.recruiting.mindkey-app.com"));
     }
 }

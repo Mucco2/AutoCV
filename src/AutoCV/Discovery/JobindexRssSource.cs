@@ -99,7 +99,7 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
                     // Ét opslag pr. virksomhed (én ansøgning pr. virksomhed): elevplads i programmering før anden IT før job
                     if (ItJobs.Rank(kind) > ItJobs.Rank(kindOf.GetValueOrDefault(key)))
                     {
-                        if (TitleOf(c) is { } replaced) AddSignal(c, replaced, host);
+                        if (ItJobs.TitleOf(c) is { } replaced) AddSignal(c, replaced, host);
                         kindOf[key] = kind;
                         c.JobAdUrl = it.Link;
                         c.JobAdText = ItJobs.AdText(title, kind, area, snippet);
@@ -149,9 +149,6 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
         c.HiringSignal = c.HiringSignal is null ? signal : Text.Truncate(c.HiringSignal + "; " + signal, 400);
     }
 
-    private static string? TitleOf(Company c) =>
-        c.JobAdText is { } t && t.StartsWith("Titel: ") ? t[7..].Split('\n')[0].Trim() : null;
-
     private sealed record RssItem(string Title, string Link, string DescriptionHtml);
 
     private async Task<List<RssItem>> FetchFeedAsync(string url, CancellationToken ct)
@@ -176,14 +173,44 @@ public sealed partial class JobindexRssSource(HttpClient http) : ILeadSource
         return company.Length < 2 ? (raw, null) : (raw[..idx].Trim(), company);
     }
 
+    /// <summary>
+    /// Jobindex og IT-Jobbank viser tit kun en teaser. Selve opslaget (krav, frist, kontakt) ligger bag knappen
+    /// "Se jobbet" eller "Se annonce": på virksomhedens egen side, i et rekrutteringssystem eller på IT-Jobbanks
+    /// /jobannonce/-side. Links til andre opslag på samme side (Jobindex' "/c?t=…") tæller ikke.
+    /// </summary>
+    public static string? ExternalAdLink(AngleSharp.Dom.IDocument doc, Uri page)
+    {
+        foreach (var a in doc.QuerySelectorAll("a[href]"))
+        {
+            if (!Regex.IsMatch(Text.Squash(a.TextContent), @"^Se (jobbet|annoncen?)$", RegexOptions.IgnoreCase)) continue;
+            if (!Uri.TryCreate(page, a.GetAttribute("href"), out var u) || u.Scheme is not ("http" or "https")) continue;
+            if (u.Host == page.Host && !u.AbsolutePath.StartsWith("/jobannonce/")) continue;
+            return u.ToString();
+        }
+        return null;
+    }
+
     private async Task<(string text, string? finalHost)?> FetchAdTextAsync(string url, HtmlParser parser, CancellationToken ct)
     {
+        var page = await FetchMainTextAsync(url, parser, ct);
+        if (page is null) return null;
+        // Den fulde annonce bag "Se jobbet", hvis den kan læses uden JavaScript; ellers jobportalens tekst. Værten
+        // bag knappen er tit et rekrutteringssystem, så den bliver aldrig virksomhedens hjemmeside.
+        if (page.Value.external is { } ext && await FetchMainTextAsync(ext, parser, ct) is { text.Length: >= 400 } full)
+            return (full.text, page.Value.host);
+        return (page.Value.text, page.Value.host);
+    }
+
+    private async Task<(string text, string? host, string? external)?> FetchMainTextAsync(string url, HtmlParser parser, CancellationToken ct)
+    {
         using var resp = await http.GetAsync(url, ct);
-        if (!resp.IsSuccessStatusCode) return null;
+        if (!resp.IsSuccessStatusCode || !(resp.Content.Headers.ContentType?.MediaType ?? "").Contains("html")) return null;
         var html = await resp.Content.ReadAsStringAsync(ct);
         var doc = await parser.ParseDocumentAsync(html, ct);
+        var final = resp.RequestMessage?.RequestUri ?? new Uri(url);
+        var external = ExternalAdLink(doc, final);
         foreach (var junk in doc.QuerySelectorAll("script,style,noscript,nav,header,footer")) junk.Remove();
         var main = doc.QuerySelector("main, article, .jobad, #jobad, .job-description") ?? doc.Body;
-        return (Text.Truncate(Text.Squash(main?.TextContent ?? ""), 5000), resp.RequestMessage?.RequestUri?.Host);
+        return (Text.Truncate(Text.Squash(main?.TextContent ?? ""), 5000), final.Host, external);
     }
 }

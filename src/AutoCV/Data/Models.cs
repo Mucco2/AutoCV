@@ -14,6 +14,7 @@ public enum CompanyStatus
     Rejected,       // du afviste udkastet
     DoNotContact,   // aldrig kontakt igen (fx "nej tak" eller "ingen uopfordrede")
     Error,
+    Posting,        // har et jobopslag: CV og ansøgning laves i hånden til opslaget, ikke af AutoCV
 }
 
 public class Company

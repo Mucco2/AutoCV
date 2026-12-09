@@ -85,17 +85,17 @@ LinkedIn, Jobnet og The Hub må ikke scrapes (vilkår og login), men de sender g
 - **Jobnet:** log ind med MitID → **Jobagent** → søgeord "datatekniker", "programmør", "udvikler", område Hovedstaden/Sjælland → e-mail.
 - **Jobindex:** en jobagent for "udvikler" i Storkøbenhavn virker også.
 
-**Hvilke opslag søges?** Alle IT-opslag i området, både fra Jobindex/IT-Jobbank og fra jobagent-mails, sorteret efter titlen:
+**Hvilke opslag findes?** Alle IT-opslag i området, både fra Jobindex/IT-Jobbank og fra jobagent-mails, sorteret efter titlen:
 
-| Slags | Eksempel | Ansøgningen |
+| Slags | Eksempel | Vinkel i ansøgningen |
 |---|---|---|
 | Elev i programmering | "Elev som datatekniker, programmering" | svarer på opslaget (højest prioritet) |
 | Elev i anden IT | "IT-supporterelev", "Datatekniker-elev, infrastruktur" | siger ærligt, at du læser programmering og gerne skifter speciale |
 | IT-job | "IT-supporter", "Junior .NET-udvikler", "Systemadministrator" | søger stillingen, ærlig om at du er elev i 3. år, og nævner restaftale med AUB-refusion |
 
-Senior-, leder-, specialist- og arkitektstillinger springes over, og det samme gælder stillinger, der kræver et universitetsstudie (studentermedhjælper, ph.d., ingeniør). Claude vurderer desuden kravene i opslaget og dropper dem, du ikke realistisk kan få. Andre elevopslag (fx salgselev) bliver et signal om, at firmaet uddanner elever.
+Senior-, leder-, specialist- og arkitektstillinger springes over, og det samme gælder stillinger, der kræver et universitetsstudie (studentermedhjælper, ph.d., ingeniør). Andre elevopslag (fx salgselev) bliver et signal om, at firmaet uddanner elever. Hvor Jobindex eller IT-Jobbank kun viser en teaser, henter AutoCV selve annoncen bag "Se jobbet".
 
-Står der en e-mail i opslaget, sendes ansøgningen dertil. Ellers bliver den en **webformular-ansøgning**: du godkender udkastet, åbner opslaget, uploader CV og ansøgning og trykker **Markér som søgt**. Har et firma uden e-mail eller en styrelse et nyt opslag, kommer det i spil igen. Har du allerede søgt firmaet, skriver `discover` en ★-linje med opslaget i stedet (én ansøgning pr. firma).
+**Et jobopslag skrives ikke af AutoCV.** Det får sit eget CV og sin egen ansøgning, skrevet i hånden til netop det opslag (med krav, frist og kontaktperson tjekket), og ender derfor på fanen **Opslag** (eller `-- postings`) i stedet for i Review. AutoCV skriver kun de uopfordrede mails. Når du har sendt en ansøgning til et opslag, trykker du **Markér som søgt** (eller `-- applied --id 12`), så firmaet aldrig også får en uopfordret mail. Har et firma uden e-mail eller en styrelse et nyt opslag, kommer det på listen. Har du allerede søgt firmaet, skriver `discover` en ★-linje med opslaget i stedet (én ansøgning pr. firma).
 
 ### 4. (Valgfrit) CVR-adgang: flere tusinde IT-firmaer
 Gratis, men Erhvervsstyrelsen skal oprette dig. Send en mail til **cvrselvbetjening@erst.dk**:
@@ -114,7 +114,7 @@ Når du får brugernavn og kodeord, skal de i `appsettings.Local.json` under `"C
 dotnet run --project src/AutoCV          # åbner dashboardet på http://localhost:5080
 ```
 
-I dashboardet: **1. Find → 2. Berig → 3. Skriv → Review → Godkendt → Send**, og senere **Svar** og **Opfølgning**.
+I dashboardet: **1. Find → 2. Berig → 3. Skriv → Review → Godkendt → Send**, og senere **Svar** og **Opfølgning**. Jobopslag ligger på fanen **Opslag**.
 
 Kommandolinje (samme funktioner):
 
@@ -125,9 +125,11 @@ Kommandolinje (samme funktioner):
 | `-- write --limit 20` | Claude skriver ansøgninger → review-køen (`--ids 12,34` skriver kun til bestemte virksomheder) |
 | `-- send --max 20` | sender **godkendte** (hverdage 8–16, `--now` for at tvinge) |
 | `-- inbox` | finder svar og bounces i din Gmail (hvert autosvar vises kun én gang) |
-| `-- webform --id 12 --url https://… --job` | søg via virksomhedens webformular (opslag eller "uopfordret ansøgning"-side): AutoCV henter opslagets tekst og skriver en skræddersyet ansøgning, du uploader PDF'erne og trykker **Markér som søgt**. Den sendes aldrig på mail. Kan også gøres fra fanen *Virksomheder* |
+| `-- webform --id 12 --url https://… [--job]` | søg via virksomhedens webformular. En side til uopfordrede ansøgninger: AutoCV skriver en skræddersyet ansøgning, du uploader PDF'erne og trykker **Markér som søgt**. Med `--job` (et konkret opslag) henter AutoCV opslagets tekst, og firmaet kommer på fanen *Opslag*. Den sendes aldrig på mail. Kan også gøres fra fanen *Virksomheder* |
 | `-- reply --file data/replies.json` | svarer virksomhederne i samme tråd, evt. med CV og ansøgning vedhæftet og en kollega på cc (`--dry` viser svarene uden at sende) |
 | `-- export` | CSV-log med P-numre til ansøgningsloggen på lærepladsen.dk |
+| `-- postings` | jobopslag, der venter på et CV og en ansøgning skrevet i hånden (elevpladser i dit speciale først) |
+| `-- applied --id 12 [--how "via opslaget"]` | markér et firma som søgt uden for AutoCV (tæller som sendt, ingen opfølgningsmail) |
 | `-- status` | tal |
 | `-- backup [--to fil.db]` | sikkerhedskopi af databasen i `data/backups`. AutoCV laver også selv én om dagen og gemmer de nyeste 14. Kopiér aldrig `autocv.db` med en almindelig filkopi: databasen kører i WAL-tilstand, så de nyeste ændringer ligger i `autocv.db-wal`. Gendannelse: stop dashboardet, slet `autocv.db-wal` og `autocv.db-shm`, og kopiér sikkerhedskopien over `autocv.db` |
 

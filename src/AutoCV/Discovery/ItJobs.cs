@@ -55,6 +55,10 @@ public static partial class ItJobs
     [GeneratedRegex(@"^Titel:\s*(.+)$", RegexOptions.Multiline)]
     private static partial Regex TitleLineRx();
 
+    /// <summary>Opslagets titel fra "Titel:"-linjen i JobAdText, eller null.</summary>
+    public static string? TitleOf(Company c) =>
+        c.JobAdText is { } t && TitleLineRx().Match(t) is { Success: true } m ? m.Groups[1].Value.Trim() : null;
+
     /// <summary>
     /// Slags opslag ud fra titlen. isApprenticeship: kilden (fx Claude, der læser en jobagent-mail) ved, at det er en
     /// elevplads, selv om titlen ikke siger det.
@@ -91,8 +95,8 @@ public static partial class ItJobs
         $"Titel: {title}\nType: {Label(kind)}\nOmråde: {area}\n{details}".TrimEnd();
 
     /// <summary>
-    /// Slags opslag for en virksomhed: "Type:"-linjen fra opdagelsen, ellers titlen, ellers None (fx et opslag fra
-    /// lærepladsen.dk, som altid er en elevplads i programmering, eller et opslag sat op i hånden med webform).
+    /// Slags opslag for en virksomhed: "Type:"-linjen fra opdagelsen, ellers titlen. Et opslag fra lærepladsen.dk er
+    /// altid en elevplads i programmering. Ellers None (fx et opslag sat op i hånden med webform).
     /// </summary>
     public static PostingKind KindOf(Company c)
     {
@@ -100,7 +104,8 @@ public static partial class ItJobs
         if (TypeLineRx().Match(c.JobAdText) is { Success: true } t)
             foreach (var kind in Enum.GetValues<PostingKind>())
                 if (Label(kind) == t.Groups[1].Value.Trim()) return kind;
-        return TitleLineRx().Match(c.JobAdText) is { Success: true } title ? Classify(title.Groups[1].Value.Trim()) : PostingKind.None;
+        if (TitleLineRx().Match(c.JobAdText) is { Success: true } title) return Classify(title.Groups[1].Value.Trim());
+        return c.Source == "laerepladsen" ? PostingKind.ProgrammingApprentice : PostingKind.None;
     }
 
     /// <summary>
@@ -115,6 +120,7 @@ public static partial class ItJobs
         "thehub.io", "linkedin.com", "jobnet.dk", "jobindex.dk", "it-jobbank.dk", "ofir.dk", "graduateland.com",
         "jobteaser.com", "indeed.com", "glassdoor.com", "candidate.hr-manager.net", "easycruit.com", "webcruiter.com",
         "jobs.dk", "stepstone.dk", "careers-page.com", "zohorecruit.com", "workable.com", "pinpointhq.com",
+        "mindkey-app.com", "reqruiting.com", "oraclecloud.com", "taleo.net",
     ];
 
     public static bool IsAtsHost(string? host)

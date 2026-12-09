@@ -137,6 +137,33 @@ public static class Api
             }));
         });
 
+        // Jobopslag: CV og ansøgning laves i hånden til opslaget; her ses listen, og de markeres som søgt
+        api.MapGet("/postings", async () =>
+        {
+            await using var db = pipeline.OpenDb();
+            var list = await db.Companies.Where(c => c.Status == CompanyStatus.Posting).ToListAsync();
+            return Results.Ok(list.OrderByDescending(c => Discovery.ItJobs.Rank(Discovery.ItJobs.KindOf(c))).ThenByDescending(c => c.FitScore ?? 0)
+                .ThenBy(c => c.Name).Select(c => new
+                {
+                    c.Id, c.Name, c.City, c.Website, c.JobAdUrl, c.ApplyUrl, c.FitScore, c.FitReason, c.StatusNote,
+                    Title = Discovery.ItJobs.TitleOf(c),
+                    Kind = Discovery.ItJobs.Label(Discovery.ItJobs.KindOf(c)),
+                    Emails = Pipeline.CandidateEmails(c),
+                }));
+        });
+        api.MapPost("/companies/{id:int}/applied", async (int id) =>
+            Results.Ok(new { message = await pipeline.MarkAppliedAsync(id, null, default) }));
+        api.MapPost("/companies/{id:int}/skip", async (int id) =>
+        {
+            await using var db = pipeline.OpenDb();
+            var c = await db.Companies.FindAsync(id);
+            if (c is null) return Results.NotFound();
+            c.Status = CompanyStatus.Skipped;
+            c.StatusNote = "Opslaget sprunget over af dig";
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        });
+
         // Søg via webformular (opslag eller "uopfordret ansøgning"-side): AutoCV skriver, du uploader
         api.MapPut("/companies/{id:int}/applyurl", async (int id, ApplyUrlDto dto) =>
             Results.Ok(new { message = await pipeline.SetApplyUrlAsync(id, dto.Url, dto.JobAd, dto.Website, default) }));

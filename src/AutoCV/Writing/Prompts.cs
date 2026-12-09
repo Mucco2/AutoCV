@@ -30,7 +30,7 @@ public static class Prompts
         - highlight_skills: 3–6 kompetencer, der matcher virksomheden. Kun præcis som de står i listen nedenfor.
 
         letter (1 fyldig side, 340–480 ord i alt i afsnittene – der skal være kød på, men ingen fyld):
-        - headline: en konkret overskrift (højst 110 tegn), fx "Motiveret datatekniker-elev med C#, SQL og Git – klar til at lære jeres systemer at kende".
+        - headline: en konkret overskrift (højst 110 tegn), fx "Datatekniker-elev med C#, SQL og Git, der gerne vil lære jeres systemer at kende". Ingen tankestreger.
         - sections (5), i denne rækkefølge:
           1) "Hvorfor {"{"}Firma{"}"}?" – 3–4 sætninger med mindst tre konkrete, tjekbare fakta om virksomheden fra deres data
              (produkter, kunder, branche, teknologi, værdier, lærlinge) og hvorfor netop det tiltaler mig.
@@ -156,7 +156,7 @@ public static class Prompts
             "fejlfinding, support og kundekontakt), uden at påstå erfaring, eleven ikke har.",
         Discovery.PostingKind.ItJob =>
             "Opslaget er et almindeligt job, ikke en elevplads. Søg stillingen og svar på kravene, men vær ærlig om, at eleven er " +
-            "datatekniker-elev i 3. år og ikke færdiguddannet. Nævn kort, at stillingen også kan laves som en uddannelsesaftale " +
+            "datatekniker-elev (se profilen for, hvor langt eleven er) og ikke færdiguddannet. Nævn kort, at stillingen også kan laves som en uddannelsesaftale " +
             "(restaftale), hvor virksomheden får lønrefusion fra AUB i skoleperioderne. Lov ikke erfaring, eleven ikke har, og skriv " +
             "ikke \"søger læreplads\" i emnelinjen: emnet skal nævne stillingen fra opslaget.",
         _ => null,

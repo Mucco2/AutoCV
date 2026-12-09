@@ -129,6 +129,7 @@ Kommandolinje (samme funktioner):
 | `-- reply --file data/replies.json` | svarer virksomhederne i samme tråd, evt. med CV og ansøgning vedhæftet og en kollega på cc (`--dry` viser svarene uden at sende) |
 | `-- export` | CSV-log med P-numre til ansøgningsloggen på lærepladsen.dk |
 | `-- status` | tal |
+| `-- backup [--to fil.db]` | sikkerhedskopi af databasen i `data/backups`. AutoCV laver også selv én om dagen og gemmer de nyeste 14. Kopiér aldrig `autocv.db` med en almindelig filkopi: databasen kører i WAL-tilstand, så de nyeste ændringer ligger i `autocv.db-wal`. Gendannelse: stop dashboardet, slet `autocv.db-wal` og `autocv.db-shm`, og kopiér sikkerhedskopien over `autocv.db` |
 
 Egne virksomheder: skriv dem i `data/manual_leads.csv` (`navn;hjemmeside;email;postnr;by`).
 

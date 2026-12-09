@@ -408,6 +408,51 @@ public class JobAlertTests
     }
 }
 
+public class DbBackupTests
+{
+    [Fact]
+    public async Task A_backup_includes_changes_that_are_still_in_the_wal_file()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"autocv-backup-{Guid.NewGuid():N}");
+        var path = Path.Combine(dir, "autocv.db");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            await using (var db = AppDb.Create(path))
+            {
+                db.Companies.Add(new Company { Name = "Ny ApS", Source = "test" });
+                await db.SaveChangesAsync();
+                // Forbindelsen er stadig åben, så ændringen ligger i autocv.db-wal og ikke i autocv.db
+                var made = DbBackup.Create(path);
+                await using var copy = AppDb.Create(made);
+                Assert.Equal(1, copy.Companies.Count());
+            }
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            // Den daglige kopi laves kun én gang pr. dag
+            Assert.Null(DbBackup.DailyIfMissing(path));
+            Assert.Single(Directory.GetFiles(DbBackup.BackupDir(path), "*.db"));
+            // To kopier i samme sekund overskriver ikke hinanden
+            DbBackup.Create(path);
+            DbBackup.Create(path);
+            Assert.Equal(3, Directory.GetFiles(DbBackup.BackupDir(path), "*.db").Length);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_web_form_application_gets_no_recipients_to_choose_from()
+    {
+        var c = new Company { Name = "A", Source = "jobindex", Domain = "acme.dk", FoundEmails = "info@acme.dk" };
+        Assert.Equal(["info@acme.dk"], Pipeline.EmailsForWriting(c));
+        c.ApplyUrl = "https://www.jobindex.dk/vis-job/1";
+        Assert.Empty(Pipeline.EmailsForWriting(c));
+    }
+}
+
 public class ItJobsTests
 {
     [Theory]

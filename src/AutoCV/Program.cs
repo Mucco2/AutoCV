@@ -45,8 +45,18 @@ using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 void Log(string s) => Console.WriteLine(s);
 
+// Én sikkerhedskopi om dagen i data/backups (se DbBackup: en almindelig filkopi mangler de nyeste ændringer)
+if (command is not ("demo" or "backup"))
+{
+    try { if (AutoCV.Data.DbBackup.DailyIfMissing(paths.Resolve(opts.DatabasePath)) is { } made) Log("Sikkerhedskopi: " + made); }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException) { Log("! Sikkerhedskopi fejlede: " + e.Message); }
+}
+
 switch (command)
 {
+    case "backup":
+        Log("Sikkerhedskopi gemt: " + AutoCV.Data.DbBackup.Create(paths.Resolve(opts.DatabasePath), ArgStr("to")));
+        return;
     case "discover":
         var sources = (ArgStr("sources") ?? "all").Split(',', StringSplitOptions.RemoveEmptyEntries);
         var kommuner = ArgStr("kommuner")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

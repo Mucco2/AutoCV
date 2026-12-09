@@ -157,6 +157,12 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         }));
     }
 
+    /// <summary>
+    /// Adresserne Claude får at vælge imellem, når ansøgningen skrives. En webformular-ansøgning sendes aldrig på mail,
+    /// så den får ingen: ellers kræver valideringen en modtager, som Claude med rette lader stå tom.
+    /// </summary>
+    public static IReadOnlyList<string> EmailsForWriting(Company c) => c.ApplyUrl is not null ? [] : CandidateEmails(c);
+
     /// <summary>Adresser AI'en må vælge imellem: kildens egen kontakt + e-mails fra hjemmesiden på virksomhedens domæne.</summary>
     public static List<string> CandidateEmails(Company c)
     {
@@ -369,14 +375,14 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
                 batch = await PickTodoAsync();
                 if (batch.Count == 0) { log("Ingen virksomheder er klar til at få skrevet en ansøgning."); return; }
                 log($"Skriver ansøgninger til {batch.Count} virksomheder med {opts.Claude.Model} via Batch API (halv pris) …");
-                batchId = await writer.SubmitBatchAsync(batch.Select(c => (c, (IReadOnlyList<string>)CandidateEmails(c))).ToList(), ct);
+                batchId = await writer.SubmitBatchAsync(batch.Select(c => (c, EmailsForWriting(c))).ToList(), ct);
                 await File.WriteAllLinesAsync(pendingFile, [batchId, string.Join(",", batch.Select(c => c.Id))], ct);
                 log($"Batch sendt ({batchId}). Det tager typisk et par minutter …");
             }
 
             await writer.WaitForBatchAsync(batchId, log, ct);
             var outcomes = await writer.ReadBatchResultsAsync(batchId,
-                batch.ToDictionary(ApplicationWriter.BatchId, c => (IReadOnlyList<string>)CandidateEmails(c)), ct);
+                batch.ToDictionary(ApplicationWriter.BatchId, EmailsForWriting), ct);
             foreach (var c in batch)
                 Apply(c, outcomes.GetValueOrDefault(ApplicationWriter.BatchId(c)) ?? new(null, "Intet svar i batchen", 0, 0, 0));
             await db.SaveChangesAsync(ct);
@@ -394,7 +400,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
                 await gate.WaitAsync(ct);
                 try
                 {
-                    var outcome = await writer.WriteAsync(c, CandidateEmails(c), ct);
+                    var outcome = await writer.WriteAsync(c, EmailsForWriting(c), ct);
                     await dbLock.WaitAsync(ct);
                     try
                     {

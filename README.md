@@ -126,7 +126,7 @@ Kommandolinje (samme funktioner):
 | `-- send --max 20` | sender **godkendte** (hverdage 8–16, `--now` for at tvinge) |
 | `-- inbox` | finder svar og bounces i din Gmail (hvert autosvar vises kun én gang) |
 | `-- webform --id 12 --url https://… [--job]` | søg via virksomhedens webformular. En side til uopfordrede ansøgninger: AutoCV skriver en skræddersyet ansøgning, du uploader PDF'erne og trykker **Markér som søgt**. Med `--job` (et konkret opslag) henter AutoCV opslagets tekst, og firmaet kommer på fanen *Opslag*. Den sendes aldrig på mail. Kan også gøres fra fanen *Virksomheder* |
-| `-- reply --file data/replies.json` | svarer virksomhederne i samme tråd, evt. med CV og ansøgning vedhæftet og en kollega på cc (`--dry` viser svarene uden at sende) |
+| `-- reply --file data/replies.json` | svarer virksomhederne i samme tråd, evt. med CV og ansøgning vedhæftet (`attach`), egne filer som fx en engelsk version (`files`) og en kollega på cc (`--dry` viser svarene uden at sende) |
 | `-- export` | CSV-log med P-numre til ansøgningsloggen på lærepladsen.dk |
 | `-- postings` | jobopslag, der venter på et CV og en ansøgning skrevet i hånden (elevpladser i dit speciale først) |
 | `-- applied --id 12 [--how "via opslaget"]` | markér et firma som søgt uden for AutoCV (tæller som sendt, ingen opfølgningsmail) |

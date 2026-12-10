@@ -648,10 +648,14 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
     /// Et svar på en virksomheds svar. App = ansøgningens id. InReplyTo = Message-ID på deres mail (så svaret
     /// lander i samme tråd; ellers svares på din egen ansøgning). Attach = vedhæft CV og ansøgning igen,
     /// fx når de beder dig sende den til en anden adresse. Quote = deres mail, citeret under signaturen,
-    /// så en ny modtager kan se, hvem der sendte dig videre.
+    /// så en ny modtager kan se, hvem der sendte dig videre. Files = egne filer at vedhæfte (fx et engelsk CV og
+    /// en ansøgning, du har lavet uden for AutoCV), i stedet for eller sammen med AutoCV's egne PDF'er.
     /// </summary>
     public sealed record ReplyDraft(int App, string To, string Body, string? InReplyTo = null, string? Subject = null,
-        List<string>? Cc = null, bool Attach = false, string? Quote = null);
+        List<string>? Cc = null, bool Attach = false, string? Quote = null, List<string>? Files = null);
+
+    /// <summary>Filerne i et svar, der ikke findes. Mangler én, sendes svaret ikke, hellere end uden bilaget.</summary>
+    public static List<string> MissingFiles(ReplyDraft d) => d.Files?.Where(f => !File.Exists(f)).ToList() ?? [];
 
     /// <summary>
     /// Sender dine svar fra en JSON-fil (ligger i data/, så teksterne bliver på din computer). Signaturen fra
@@ -685,9 +689,11 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
                 var q = d.Quote.Replace("\r\n", "\n").Trim().Split('\n');
                 body += "\n\n" + q[0] + "\n" + string.Join("\n", q.Skip(1).Select(l => "> " + l));
             }
+            if (MissingFiles(d) is { Count: > 0 } missing) { log($"  ! {app.Company.Name}: filen findes ikke: {string.Join(", ", missing)}: springes over"); continue; }
             var attachments = d.Attach ? docs.AttachmentsFor(app) : [];
+            foreach (var f in d.Files ?? []) attachments.Add(new AutoCV.Documents.Attachment(Path.GetFileName(f), await File.ReadAllBytesAsync(f, ct)));
             log($"--- {app.Company.Name} → {d.To}{(d.Cc is { Count: > 0 } ? " (cc " + string.Join(", ", d.Cc) + ")" : "")}" +
-                $"{(attachments.Count > 0 ? $" + {attachments.Count} vedhæftninger" : "")}\n    Emne: {subject}");
+                $"{(attachments.Count > 0 ? $" + vedhæftet: {string.Join(", ", attachments.Select(x => x.FileName))}" : "")}\n    Emne: {subject}");
             if (dryRun) { log("    " + body.Replace("\n", "\n    ")); continue; }
 
             try

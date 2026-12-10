@@ -785,6 +785,24 @@ public class FollowUpTests
     }
 }
 
+public class ReplyDraftTests
+{
+    [Fact]
+    public void Reply_files_are_read_from_json_and_a_missing_file_is_reported()
+    {
+        var existing = Path.GetTempFileName();
+        try
+        {
+            var json = $$"""[{"app": 7, "to": "a@b.dk", "body": "Hi", "files": [{{JsonSerializer.Serialize(existing)}}, "C:/findes/ikke.pdf"]}]""";
+            var d = JsonSerializer.Deserialize<List<Pipeline.ReplyDraft>>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))![0];
+            Assert.Equal(2, d.Files!.Count);
+            Assert.Equal(["C:/findes/ikke.pdf"], Pipeline.MissingFiles(d));
+            Assert.Empty(Pipeline.MissingFiles(d with { Files = null }));
+        }
+        finally { File.Delete(existing); }
+    }
+}
+
 public class StateEmployerTests
 {
     [Theory]

@@ -816,6 +816,9 @@ public class StateEmployerTests
     [InlineData("Eksempelby Politi")]
     [InlineData("Eksempel Universitet")]
     [InlineData("IT-Universitetet i Eksempelby")]
+    [InlineData("Danmarks Statistik")]
+    [InlineData("Arbejdstilsynet")]
+    [InlineData("Skatteforvaltningen")]
     public void State_employers_get_no_unsolicited_application(string name)
     {
         var c = new Company { Name = name, Source = "test" };
@@ -832,6 +835,7 @@ public class StateEmployerTests
     [InlineData("Eksempel Universitetshospital")]
     [InlineData("Staten og Kommunernes Eksempel A/S")]
     [InlineData("Acme Software ApS")]
+    [InlineData("Eksempel Tilsynsservice ApS")]
     public void Companies_municipalities_and_regions_are_not_state(string name) =>
         Assert.False(StateEmployer.IsMatch(new Company { Name = name, Source = "test" }));
 
@@ -839,6 +843,7 @@ public class StateEmployerTests
     [InlineData("Eksempel Station", "mil.dk")]
     [InlineData("XU - FA - Eksempelby", "ku.dk")]   // universitet med forkortet navn fra lærepladsen.dk
     [InlineData("DTU Eksempel", "eksempel.dtu.dk")]
+    [InlineData("Eksempel Statistik", "dst.dk")]
     public void State_domain_counts_even_with_a_plain_name(string name, string domain) =>
         Assert.True(StateEmployer.IsMatch(new Company { Name = name, Source = "test", Domain = domain }));
 

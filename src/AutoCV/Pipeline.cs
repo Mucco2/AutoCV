@@ -378,11 +378,11 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
             {
                 if (picked.Count >= limit) break;
                 if (RouteToPostings(c)) { log($"  → {c.Name}: jobopslag, laves i hånden (se Opslag)"); continue; }
-                // Styrelser m.fl. må kun ansætte via opslag (to styrelser har svaret netop det), så spar ansøgningen
+                // Styrelser, kommuner m.fl. ansætter kun via opslag (flere har svaret netop det), så spar ansøgningen
                 if (StateEmployer.SkipUnsolicited(c))
                 {
                     c.Status = CompanyStatus.Skipped;
-                    c.StatusNote = StateEmployer.Note;
+                    c.StatusNote = StateEmployer.NoteFor(c);
                     log($"  – {c.Name}: {c.StatusNote}");
                     continue;
                 }
@@ -765,7 +765,9 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
         var todayUtc = DateTime.Today.ToUniversalTime();
         d["SentToday"] = await db.Applications.CountAsync(a => a.SentAt >= todayUtc || a.FollowUpSentAt >= todayUtc, ct);
         d["DailyLimit"] = opts.Mail.DailyLimit;
-        d["FollowUpsDue"] = await db.Applications.CountAsync(a => a.SentAt != null && a.RepliedAt == null && a.FollowUpSentAt == null && a.FollowUpDue <= DateTime.UtcNow, ct);
+        // Samme betingelse som listen i Opfølgning: en bounce eller et nej tæller ikke som en forfalden opfølgning
+        d["FollowUpsDue"] = await db.Applications.CountAsync(a => a.SentAt != null && a.RepliedAt == null && a.FollowUpSentAt == null && a.FollowUpDue <= DateTime.UtcNow
+                                                                  && a.Company.Status == CompanyStatus.Sent, ct);
         d["Approved"] = d.GetValueOrDefault("Approved");
         return d;
     }

@@ -840,6 +840,31 @@ public class StateEmployerTests
         Assert.False(StateEmployer.IsMatch(new Company { Name = name, Source = "test" }));
 
     [Theory]
+    [InlineData("Eksempel Kommune", null)]
+    [InlineData("Eksempelby Kommune, By- og Miljøområdet", null)]
+    [InlineData("Eksempelby Rådhus", null)]
+    [InlineData("Region Eksempel", null)]
+    [InlineData("Koncernservice", "koncernservice.kk.dk")]   // Københavns Kommunes forvaltning uden "kommune" i navnet
+    public void Municipalities_and_regions_get_no_unsolicited_application(string name, string? domain)
+    {
+        var c = new Company { Name = name, Source = "test", Domain = domain };
+        Assert.True(StateEmployer.SkipUnsolicited(c));
+        Assert.Equal(StateEmployer.MunicipalNote, StateEmployer.NoteFor(c));
+        Assert.True(StateEmployer.IsSkipNote(StateEmployer.NoteFor(c)));
+        c.JobAdUrl = "https://job.example/opslag";
+        Assert.False(StateEmployer.SkipUnsolicited(c)); // et opslag kan stadig besvares
+    }
+
+    [Theory]
+    [InlineData("Staten og Kommunernes Eksempel A/S")]
+    [InlineData("KommuneEksempel A/S")]
+    [InlineData("Rådhuspladsens Eksempel ApS")]
+    [InlineData("Eksempel Regionalservice ApS")]
+    [InlineData("Acme Software ApS")]
+    public void Companies_with_similar_names_are_not_municipal(string name) =>
+        Assert.False(StateEmployer.SkipUnsolicited(new Company { Name = name, Source = "test" }));
+
+    [Theory]
     [InlineData("Eksempel Station", "mil.dk")]
     [InlineData("XU - FA - Eksempelby", "ku.dk")]   // universitet med forkortet navn fra lærepladsen.dk
     [InlineData("DTU Eksempel", "eksempel.dtu.dk")]

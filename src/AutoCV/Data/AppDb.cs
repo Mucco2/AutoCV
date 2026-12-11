@@ -168,9 +168,9 @@ public static class CompanyUpsert
         target.JobAdText ??= src.JobAdText;
         // Et opslags egen kontakt-e-mail hører til opslaget; ellers kun hvis vi ikke har en i forvejen
         target.SourceContactEmail = newPosting && src.SourceContactEmail is not null ? src.SourceContactEmail : target.SourceContactEmail ?? src.SourceContactEmail;
-        // Et nyt opslag giver en virksomhed uden e-mail (eller en styrelse, der kun ansætter via opslag) en ny chance
+        // Et nyt opslag giver en virksomhed uden e-mail (eller en styrelse/kommune, der kun ansætter via opslag) en ny chance
         if (newPosting && (target.Status == CompanyStatus.NoEmail
-            || (target.Status == CompanyStatus.Skipped && target.StatusNote == Enrichment.StateEmployer.Note)))
+            || (target.Status == CompanyStatus.Skipped && Enrichment.StateEmployer.IsSkipNote(target.StatusNote))))
         {
             target.Status = CompanyStatus.New;
             target.StatusNote = "Nyt opslag: søges via opslaget";

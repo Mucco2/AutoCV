@@ -95,6 +95,7 @@ public static partial class EmailExtractor
     private static readonly string[] NeverRecipient =
     [
         "investor", "investors", "ir", "faktura", "fakturering", "invoice", "invoices", "billing", "regnskab", "bogholderi",
+        "okonomi", "oekonomi", "økonomi", "finance",   // økonomiafdelingen (DR's eneste fælles adresse var okonomi@dr.dk)
         "accounting", "kreditor", "debitor", "pay", "payment", "gdpr", "privacy", "dpo", "persondata", "databeskyttelse",
         "whistleblower", "abuse", "noreply", "no-reply", "donotreply", "unsubscribe", "nyhedsbrev", "newsletter",
     ];

@@ -869,6 +869,7 @@ public class StateEmployerTests
     [InlineData("XU - FA - Eksempelby", "ku.dk")]   // universitet med forkortet navn fra lærepladsen.dk
     [InlineData("DTU Eksempel", "eksempel.dtu.dk")]
     [InlineData("Eksempel Statistik", "dst.dk")]
+    [InlineData("CITA", "royaldanishacademy.com")]   // forskningscenter på Det Kongelige Akademi
     public void State_domain_counts_even_with_a_plain_name(string name, string domain) =>
         Assert.True(StateEmployer.IsMatch(new Company { Name = name, Source = "test", Domain = domain }));
 
@@ -883,6 +884,8 @@ public class NeverRecipientTests
     [InlineData("investor@acme.dk")]
     [InlineData("regnskabsservice@acme.dk")]
     [InlineData("faktura@acme.dk")]
+    [InlineData("okonomi@acme.dk")]
+    [InlineData("finance@acme.dk")]
     [InlineData("GDPR@acme.dk")]
     [InlineData("noreply@acme.dk")]
     public void Never_used_as_recipient(string email)

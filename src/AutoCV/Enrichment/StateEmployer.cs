@@ -41,7 +41,9 @@ public static partial class StateEmployer
     private static readonly string[] StateDomains = ["mil.dk", "forsvaret.dk", "politi.dk", "domstol.dk", "ft.dk",
         "ku.dk", "dtu.dk", "au.dk", "sdu.dk", "aau.dk", "ruc.dk", "cbs.dk", "itu.dk",
         // statslige myndigheder uden "styrelse" i navnet
-        "dst.dk", "dmi.dk", "skat.dk", "sktst.dk", "ufst.dk"];
+        "dst.dk", "dmi.dk", "skat.dk", "sktst.dk", "ufst.dk",
+        // Det Kongelige Akademi (statslig uddannelsesinstitution, fx forskningscentret CITA)
+        "kglakademi.dk", "kadk.dk", "royaldanishacademy.com"];
 
     public static bool IsMatch(Company c) =>
         NameRx().IsMatch(c.Name)

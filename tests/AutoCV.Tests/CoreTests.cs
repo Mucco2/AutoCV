@@ -696,6 +696,7 @@ public class InboxTextTests
     [InlineData("Fraværende: Datatekniker-elev", "Jeg er tilbage mandag.")]
     [InlineData("Re: Datatekniker-elev", "Hej Alex, Jeg er Acmes AI-assistent og hjælper dig med det samme. Du kan altid bede om en supportmedarbejder.")]
     [InlineData("Re: Datatekniker-elev", "Hi Alex, I'm Fin, an AI assistant. Thanks for sharing your application.")]
+    [InlineData("Re: Datatekniker-elev", "Dear Alex, Thank you for applying for the *Datatekniker Elev* position. We have received your application and will be in touch soon. Best regards, The Hiring Team")]
     public void Auto_replies_are_recognised_by_subject_or_first_lines(string subject, string body) =>
         Assert.True(InboxChecker.IsAutoReply(Mail(subject), body));
 

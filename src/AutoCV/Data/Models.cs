@@ -111,6 +111,11 @@ public class Application
     /// <summary>Seneste autosvar ("vi har modtaget din mail"), så det kun vises én gang i indbakke-tjekket.</summary>
     public DateTime? AutoReplyAt { get; set; }
     public DateTime? FollowUpDue { get; set; }
+    /// <summary>
+    /// Opfølgningen sendes hertil i stedet for <see cref="ToEmail"/>, fx når firmaet har sendt ansøgningen videre
+    /// til HR (personale@) med dig på cc. null = samme modtager som ansøgningen.
+    /// </summary>
+    public string? FollowUpTo { get; set; }
     public DateTime? FollowUpSentAt { get; set; }
     public string? FollowUpMessageId { get; set; }
 

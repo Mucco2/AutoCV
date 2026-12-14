@@ -626,11 +626,12 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
             if (a.Company.Status is CompanyStatus.Replied or CompanyStatus.Bounced or CompanyStatus.DoNotContact) continue;
             try
             {
-                var id = await sender.SendReplyAsync(a.ToEmail, a.ContactName, "Re: " + a.Subject, FollowUpBody(a, Signature), a.MessageId!, ct);
+                var to = a.FollowUpTo ?? a.ToEmail;
+                var id = await sender.SendReplyAsync(to, a.FollowUpTo is null ? a.ContactName : null, "Re: " + a.Subject, FollowUpBody(a, Signature), a.MessageId!, ct);
                 if (string.IsNullOrWhiteSpace(opts.Mail.TestRecipient)) { a.FollowUpSentAt = DateTime.UtcNow; a.FollowUpMessageId = id; }
                 await db.SaveChangesAsync(ct);
                 sent++;
-                log($"  ✓ opfølgning: {a.Company.Name}");
+                log($"  ✓ opfølgning: {a.Company.Name}{(a.FollowUpTo is null ? "" : $" <{to}>")}");
                 await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(opts.Mail.MinDelaySeconds, opts.Mail.MaxDelaySeconds + 1)), ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

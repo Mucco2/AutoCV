@@ -762,6 +762,26 @@ public class InboxTextTests
     }
 
     [Fact]
+    public void A_forward_to_hr_becomes_the_follow_up_address()
+    {
+        var app = new Application { ToEmail = "info@acme.dk", Subject = "s", Body = "b" };
+        MimeKit.MimeMessage Fwd(string from, string[] to, string[] cc)
+        {
+            var m = new MimeKit.MimeMessage();
+            m.From.Add(MimeKit.MailboxAddress.Parse(from));
+            foreach (var t in to) m.To.Add(MimeKit.MailboxAddress.Parse(t));
+            foreach (var c in cc) m.Cc.Add(MimeKit.MailboxAddress.Parse(c));
+            return m;
+        }
+        Assert.Equal("personale@acme.dk", InboxChecker.ForwardedTo(Fwd("kim@acme.dk", ["personale@acme.dk"], ["alex@gmail.com"]), app, "alex@gmail.com"));
+        // to kolleger: uklart hvem, så ingen ændring
+        Assert.Null(InboxChecker.ForwardedTo(Fwd("kim@acme.dk", ["hr@acme.dk", "dev@acme.dk"], ["alex@gmail.com"]), app, "alex@gmail.com"));
+        // en adresse uden for firmaets domæne, afsenderen selv eller en "aldrig"-adresse bruges ikke
+        Assert.Null(InboxChecker.ForwardedTo(Fwd("kim@acme.dk", ["alex@gmail.com", "x@partner.dk"], ["kim@acme.dk"]), app, "alex@gmail.com"));
+        Assert.Null(InboxChecker.ForwardedTo(Fwd("kim@acme.dk", ["investor@acme.dk"], []), app, "alex@gmail.com"));
+    }
+
+    [Fact]
     public void A_helpdesk_update_yields_the_newest_comment_from_a_person()
     {
         var zendesk = "##- Please type your reply above this line -##\n\n(DK) Din forespørgsel (46431) er blevet opdateret.\n\n" +

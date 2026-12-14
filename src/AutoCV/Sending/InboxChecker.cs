@@ -126,6 +126,7 @@ public sealed partial class InboxChecker(MailOptions opts)
             if (noText || IsAutoReply(msg, StripQuoted(text), trustHeaders: comment is null))
             {
                 if (!RegisterAutoReply(match, msg.Date.UtcDateTime)) continue;
+                if (noText && ForwardedTo(msg, match, opts.FromAddress) is { } fwdTo) match.FollowUpTo = fwdTo;
                 autos++;
                 lines.Add(noText
                     ? $"UDEN TEKST {match.Company.Name} → {string.Join(", ", msg.To.Mailboxes.Select(m => m.Address))}: {msg.Subject} (tæller ikke som svar)"
@@ -138,6 +139,7 @@ public sealed partial class InboxChecker(MailOptions opts)
             if (IsForwardNotice(own))
             {
                 if (!RegisterAutoReply(match, msg.Date.UtcDateTime)) continue;
+                if (ForwardedTo(msg, match, opts.FromAddress) is { } fwdTo) match.FollowUpTo = fwdTo;
                 if (match.Company.Status != CompanyStatus.DoNotContact)
                     match.Company.StatusNote = Text.Truncate($"Videresendt {msg.Date.LocalDateTime:dd.MM} ({from}): {own}", 300);
                 autos++;
@@ -199,6 +201,24 @@ public sealed partial class InboxChecker(MailOptions opts)
         if (msg.From.Mailboxes.FirstOrDefault()?.Name is { } name && BotSenderRx().IsMatch(name)) return true;
         var start = Text.Squash(replyText);
         return AutoReplyBodyRx().IsMatch(start.Length > 300 ? start[..300] : start);
+    }
+
+    /// <summary>
+    /// Adressen, firmaet sendte ansøgningen videre til (fx personale@ med dig på cc), så opfølgningen går dertil og ikke
+    /// til info@. Kun en adresse på samme domæne som ansøgningens modtager, ikke afsenderen selv og ingen "aldrig"-adresse,
+    /// og kun når der er præcis én. Ellers null.
+    /// </summary>
+    public static string? ForwardedTo(MimeMessage msg, Application app, string ownAddress)
+    {
+        var domain = Domains.EmailDomain(app.ToEmail);
+        if (domain is null) return null;
+        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { app.ToEmail, ownAddress };
+        foreach (var m in msg.From.Mailboxes) skip.Add(m.Address);
+        var targets = msg.To.Mailboxes.Concat(msg.Cc.Mailboxes).Select(m => m.Address.Trim().ToLowerInvariant())
+            .Where(a => !skip.Contains(a) && string.Equals(Domains.EmailDomain(a), domain, StringComparison.OrdinalIgnoreCase)
+                        && !Enrichment.EmailExtractor.IsNeverRecipient(a))
+            .Distinct().ToList();
+        return targets.Count == 1 ? targets[0] : null;
     }
 
     /// <summary>

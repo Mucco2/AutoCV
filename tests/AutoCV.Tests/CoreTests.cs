@@ -762,6 +762,32 @@ public class InboxTextTests
     }
 
     [Fact]
+    public void A_helpdesk_update_yields_the_newest_comment_from_a_person()
+    {
+        var zendesk = "##- Please type your reply above this line -##\n\n(DK) Din forespørgsel (46431) er blevet opdateret.\n\n" +
+            "----------------------------------------------\n\nService desk, Dec 7, 2026, 11:45 GMT+1\n\nKære Alex\n\nTak for din flotte ansøgning.\n" +
+            "Vi ansætter desværre ikke elever i vinterhalvåret.\n\n----------------------------------------------\n\n" +
+            "Alex Jensen, Dec 4, 2026, 10:24 GMT+1\n\nHej Acme\nJeg søger læreplads.";
+        var comment = InboxChecker.HelpdeskComment(zendesk);
+        Assert.NotNull(comment);
+        Assert.StartsWith("Kære Alex", comment);
+        Assert.Contains("desværre", comment);
+        Assert.DoesNotContain("Jeg søger læreplads", comment);
+
+        // Danske datoer, og stiplet linje lige under overskriften
+        Assert.StartsWith("Hej Alex", InboxChecker.HelpdeskComment(
+            "Din henvendelse 2025110 er blevet opdateret.\n\n----------------------------------------------\n\nKim, 4. dec. 2026 14.57 CET\n\nHej Alex\n\nVi søger ikke."));
+        Assert.StartsWith("Hej Alex", InboxChecker.HelpdeskComment(
+            "Your request (#7320) has been updated.\n----------------------------------------------\n\nSam Berg, Dec 3, 2026, 1:14 PM CST\n\nHej Alex,\nAnsøgninger via vores website."));
+
+        // "Din henvendelse er modtaget" uden en kommentar fra en person er stadig et autosvar
+        Assert.Null(InboxChecker.HelpdeskComment("#--please type your reply above this line--#\n\nKære Alex\n\nDin henvendelse er modtaget.\n\n" +
+            "--------------------------------\nDenne e-mail er en service fra Acme A/S.\n\n[V1G755-6K9KZ]"));
+        // En almindelig mail med en stiplet linje er ikke en helpdesk-mail
+        Assert.Null(InboxChecker.HelpdeskComment("Hej Alex\n\nTak.\n\n----------------------------------------------\n\nKim, 4. dec. 2026 14.57 CET\n\nnoget"));
+    }
+
+    [Fact]
     public void A_delay_notice_is_not_a_bounce_but_the_final_failure_is()
     {
         Assert.True(InboxChecker.IsDelayNotice("Delivery Status Notification (Delay)",

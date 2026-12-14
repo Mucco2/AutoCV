@@ -117,9 +117,13 @@ public sealed partial class InboxChecker(MailOptions opts)
             if (match is null) continue;
             if (match.RepliedAt is not null && match.RepliedAt >= msg.Date.UtcDateTime) continue;
 
+            // Helpdesks (Zendesk o.l.) markerer også en medarbejders svar som automatisk. Kun den nyeste kommentar tæller.
+            var comment = HelpdeskComment(text);
+            if (comment is not null) text = comment;
+
             // En mail uden egen tekst (fx "VS:" til HR med os på cc) er ikke et svar, så opfølgningen skal stadig sendes
             bool noText = HasNoOwnText(text);
-            if (noText || IsAutoReply(msg, StripQuoted(text)))
+            if (noText || IsAutoReply(msg, StripQuoted(text), trustHeaders: comment is null))
             {
                 if (!RegisterAutoReply(match, msg.Date.UtcDateTime)) continue;
                 autos++;
@@ -184,9 +188,11 @@ public sealed partial class InboxChecker(MailOptions opts)
     /// Autosvar: emnet ("Fraværende", "Autosvar"), en autosvar-header, eller en af de første linjer i svaret siger,
     /// at mailen er automatisk. Kun begyndelsen tjekkes, så et rigtigt svar, der nævner et autosvar længere nede, stadig tæller.
     /// </summary>
-    public static bool IsAutoReply(MimeMessage msg, string replyText)
+    /// <param name="trustHeaders">false for en kommentar fra en helpdesk, hvis headers altid siger "automatisk"</param>
+    public static bool IsAutoReply(MimeMessage msg, string replyText, bool trustHeaders = true)
     {
         if (AutoReplyRx().IsMatch(msg.Subject ?? "")) return true;
+        if (!trustHeaders) return AutoReplyBodyRx().IsMatch(Text.Truncate(Text.Squash(replyText), 300));
         if (msg.Headers[HeaderId.AutoSubmitted] is { } submitted && !submitted.Trim().Equals("no", StringComparison.OrdinalIgnoreCase)) return true;
         if (msg.Headers.Contains("X-Autoreply") || msg.Headers.Contains("X-Autorespond")) return true;
         if (msg.Headers[HeaderId.Precedence]?.Trim().Equals("auto_reply", StringComparison.OrdinalIgnoreCase) == true) return true;
@@ -194,6 +200,33 @@ public sealed partial class InboxChecker(MailOptions opts)
         var start = Text.Squash(replyText);
         return AutoReplyBodyRx().IsMatch(start.Length > 300 ? start[..300] : start);
     }
+
+    /// <summary>
+    /// Nyeste kommentar i en helpdesk-mail ("Din henvendelse er blevet opdateret", "Please type your reply above this line").
+    /// Zendesk sætter Auto-Submitted: auto-generated på alt, også når en medarbejder svarer, så uden dette blev
+    /// afslag fra Coop, MOSEK, Dstny og Valizo læst som autosvar. Kommentaren står efter en stiplet linje og starter
+    /// med forfatter og tidspunkt ("Heidi, 3. dec. 2026 09.51 CET"). null, hvis mailen ikke er sådan en opdatering
+    /// (fx "Din henvendelse er modtaget" uden en kommentar fra en person).
+    /// </summary>
+    public static string? HelpdeskComment(string text)
+    {
+        if (!HelpdeskMarkerRx().IsMatch(text)) return null;
+        var blocks = Regex.Split(text.Replace("\r", ""), @"\n[ \t]*-{10,}[ \t]*(?:\n|$)");
+        foreach (var block in blocks.Skip(1))
+        {
+            var lines = block.Trim().Split('\n');
+            if (lines.Length < 2 || !HelpdeskAuthorRx().IsMatch(lines[0].Trim())) continue;
+            var comment = string.Join("\n", lines.Skip(1)).Trim();
+            return comment.Length > 0 ? comment : null;
+        }
+        return null;
+    }
+
+    [GeneratedRegex(@"reply above this line|svar oven ?for denne linje|er blevet opdateret|has been updated", RegexOptions.IgnoreCase)]
+    private static partial Regex HelpdeskMarkerRx();
+    // "Navn, 3. dec. 2026 09.51 CET", "Navn, Dec 7, 2026, 11:45 GMT+1", "Mia Castella, Dec 3, 2026, 1:14 PM CST"
+    [GeneratedRegex(@"^[^,\n]{2,60},\s+(\d{1,2}\.?\s+\p{L}+\.?|\p{L}+\.?\s+\d{1,2}),?\s+\d{4},?\s+\d{1,2}[.:]\d{2}")]
+    private static partial Regex HelpdeskAuthorRx();
 
     /// <summary>
     /// true for en forsinkelsesbesked ("Delivery Status Notification (Delay)", "** Delivery incomplete **").

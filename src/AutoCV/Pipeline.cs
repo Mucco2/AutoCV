@@ -32,7 +32,7 @@ public sealed class Pipeline(AutoCvOptions opts, CvrOptions cvr, Paths paths, Ht
             new CvrElasticSource(http, cvr),
             new GitHubOrgSource(http, Environment.GetEnvironmentVariable("GITHUB_TOKEN") is { Length: > 0 } t ? t : opts.GitHubToken),
             new ManualCsvSource(paths.Resolve(opts.ManualLeadsPath)),
-            new JobAlertEmailSource(opts.Mail, TryCreateClaude(), opts.Claude),
+            new JobAlertEmailSource(opts.Mail, TryCreateClaude(), opts.Claude, seenPath: paths.Resolve("data/jobalerts-seen.txt")),
         };
         if (TryCreateClaude() is { } claude)
             list.Add(new AiSearchSource(claude, opts.Claude, opts.Discovery, aiMunicipalities));

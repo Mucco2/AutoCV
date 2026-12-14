@@ -398,6 +398,22 @@ public class JobAlertTests
     }
 
     [Fact]
+    public void Read_job_alert_mails_are_remembered()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"autocv-seen-{Guid.NewGuid():N}.txt");
+        try
+        {
+            Assert.Empty(JobAlertEmailSource.LoadSeen(path));
+            Assert.Empty(JobAlertEmailSource.LoadSeen(null));
+            File.WriteAllLines(path, ["<a@linkedin.com>", "", "  <b@jobnet.dk>  "]);
+            var seen = JobAlertEmailSource.LoadSeen(path);
+            Assert.Equal(2, seen.Count);
+            Assert.Contains("b@jobnet.dk", seen);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Laerepladsen_posting_becomes_job_ad()
     {
         var json = """{"navn":"Acme ApS","region":"Region Hovedstaden","godkendelser":[],"opslag":[{"id":"6f1c0f2e-1111-2222-3333-444455556666","titel":"Elev som datatekniker – programmering","beskrivelse":"Vi søger en elev til vores .NET-team"}]}""";

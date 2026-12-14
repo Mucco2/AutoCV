@@ -16,8 +16,9 @@ namespace AutoCV.Discovery;
 /// Jobagent-mails fra LinkedIn, The Hub, Jobnet m.fl. i DIN egen Gmail.
 /// LinkedIn/Jobnet/The Hub må ikke scrapes (vilkår, login), men de sender gerne jobagenter på mail.
 /// Vi læser KUN mails fra de kendte jobsider, og Claude trækker job/firma/by ud af dem.
+/// Hver mail læses kun én gang: dens Message-ID gemmes i <paramref name="seenPath"/>, så næste kørsel ikke betaler for den igen.
 /// </summary>
-public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claude, ClaudeOptions claudeOpts, int daysBack = 21) : ILeadSource
+public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claude, ClaudeOptions claudeOpts, int daysBack = 21, string? seenPath = null) : ILeadSource
 {
     public string Name => "jobalerts";
     public string Description => "Jobagent-mails i din Gmail fra LinkedIn, The Hub, Jobnet, Jobindex m.fl.";
@@ -45,19 +46,24 @@ public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claud
         foreach (var (domain, _) in Senders)
             fromAny = fromAny is null ? SearchQuery.FromContains(domain) : fromAny.Or(SearchQuery.FromContains(domain));
         var uids = await inbox.SearchAsync(SearchQuery.DeliveredAfter(DateTime.Today.AddDays(-daysBack)).And(fromAny!), ct);
-        log($"  Fandt {uids.Count} mails fra jobsider de seneste {daysBack} dage");
+        var seen = LoadSeen(seenPath);
+        IList<IMessageSummary> summaries = uids.Count == 0 ? [] : await inbox.FetchAsync(uids, MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope, ct);
+        var fresh = summaries.Where(m => m.Envelope?.MessageId is not { } id || !seen.Contains(Bare(id))).Select(m => m.UniqueId).ToList();
+        log($"  Fandt {uids.Count} mails fra jobsider de seneste {daysBack} dage, {fresh.Count} ikke læst før");
 
         var parser = new HtmlParser();
-        foreach (var uid in uids.Reverse().Take(60)) // nyeste først, maks. 60 pr. kørsel
+        foreach (var uid in Enumerable.Reverse(fresh).Take(60)) // nyeste først, maks. 60 pr. kørsel
         {
             var msg = await inbox.GetMessageAsync(uid, ct);
             var from = msg.From.Mailboxes.FirstOrDefault()?.Address?.ToLowerInvariant() ?? "";
             var site = SiteFor(from);
-            if (site is null) continue; // FromContains matcher bredt; tjek præcist
+            if (site is null) { MarkSeen(msg.MessageId); continue; } // FromContains matcher bredt; tjek præcist
 
             var text = ToText(msg.HtmlBody, msg.TextBody, parser);
-            if (text.Length < 80) continue;
-            var jobs = await ExtractJobsAsync(site, msg.Subject ?? "", text, ct);
+            if (text.Length < 80) { MarkSeen(msg.MessageId); continue; }
+            // null = kaldet fejlede (netværk, API), så mailen prøves igen næste gang
+            if (await ExtractJobsAsync(site, msg.Subject ?? "", text, ct) is not { } jobs) continue;
+            MarkSeen(msg.MessageId);
             int kept = 0;
             foreach (var j in jobs)
             {
@@ -88,6 +94,22 @@ public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claud
         return result;
     }
 
+    /// <summary>Message-ID'er på jobagent-mails, der allerede er læst (én pr. linje).</summary>
+    public static HashSet<string> LoadSeen(string? path) =>
+        path is not null && File.Exists(path)
+            ? File.ReadAllLines(path).Select(Bare).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+
+    private void MarkSeen(string? messageId)
+    {
+        if (seenPath is null || string.IsNullOrWhiteSpace(messageId)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(seenPath))!);
+        File.AppendAllLines(seenPath, [Bare(messageId)]);
+    }
+
+    // IMAP-envelopen og MimeKit skriver Message-ID med og uden <>, så de sammenlignes uden
+    private static string Bare(string messageId) => messageId.Trim().Trim('<', '>');
+
     /// <summary>Jobsiden for en afsenderadresse – kun præcise domæner (fx "x@linkedin.com" eller "x@mail.linkedin.com"), ellers null.</summary>
     public static string? SiteFor(string fromAddress)
     {
@@ -112,7 +134,7 @@ public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claud
 
     public sealed record Job(string Title, string Company, string Location, string Url, bool IsApprenticeship);
 
-    private async Task<List<Job>> ExtractJobsAsync(string site, string subject, string text, CancellationToken ct)
+    private async Task<List<Job>?> ExtractJobsAsync(string site, string subject, string text, CancellationToken ct)
     {
         var parameters = new MessageCreateParams
         {
@@ -164,7 +186,7 @@ public sealed class JobAlertEmailSource(MailOptions mail, AnthropicClient? claud
             var json = string.Concat(resp.Content.Select(b => b.TryPickText(out var t) ? t.Text : ""));
             return ParseJobs(json);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { return []; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
     }
 
     public static List<Job> ParseJobs(string json)

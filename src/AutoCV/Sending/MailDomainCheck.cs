@@ -5,7 +5,7 @@ using DnsClient;
 namespace AutoCV.Sending;
 
 /// <summary>
-/// Tjekker i DNS, om domænet i en e-mailadresse overhovedet kan modtage mail (MX-post, ellers A-post).
+/// Tjekker i DNS, om domænet i en e-mailadresse overhovedet kan modtage mail (har en MX-post).
 /// Fanger fx stavefejl i lærepladsen.dk's kontaktdata (et manglende bogstav i domænet), før der
 /// betales for en ansøgning, og før en bounce skader Gmail-kontoens omdømme.
 /// En postkasse, der er nedlagt på et domæne, der findes, kan DNS ikke se. Den fanges først af bounce-tjekket.
@@ -51,10 +51,9 @@ public sealed class MailDomainCheck
             // "Null MX" (RFC 7505): domænet siger udtrykkeligt, at det ikke modtager mail
             if (exchanges.Count > 0) return exchanges.Any(e => e.Length > 0);
 
-            // Ingen MX: mail leveres så til domænets A-post (RFC 5321 § 5.1)
-            var a = await _dns!.QueryAsync(domain, QueryType.A, cancellationToken: ct);
-            if (a.HasError) return Verdict(a);
-            return a.Answers.ARecords().Any();
+            // Ingen MX: efter RFC 5321 § 5.1 kunne mail gå til domænets A-post, men i praksis tager webserveren ikke imod.
+            // gamehouseparken.dk (G4ME TIME) og tt.dk (Thrane & Thrane) bouncede begge sådan, så uden MX regnes domænet som uden mail.
+            return false;
         }
         catch (Exception ex) when (ex is DnsResponseException or TimeoutException or System.Net.Sockets.SocketException)
         {

@@ -147,9 +147,9 @@ Egne virksomheder: skriv dem i `data/manual_leads.csv` (`navn;hjemmeside;email;p
 
 - **Intet sendes uden din godkendelse.** Testtilstand sender kun til dig selv.
 - AI'en må kun bruge fakta fra `profile/profile.md` og virksomhedens egen hjemmeside. Hver tekst tjekkes for opdigtede e-mails, pladsholdere og forkert længde.
-- Modtageren skal være en adresse, der står på virksomhedens egen hjemmeside eller hos kilden. Den bliver aldrig gættet.
+- Modtageren skal være en adresse, der står på virksomhedens egen hjemmeside eller hos kilden. Den bliver aldrig gættet, og domænet skal have en mailserver (MX-post) i DNS.
 - Højst én ansøgning pr. firma og domæne. Virksomheder, der frabeder sig uopfordrede ansøgninger, springes over.
-- Statslige arbejdsgivere (styrelser, ministerier, Forsvaret, politiet, universiteter) må kun ansætte via stillingsopslag, så de får kun svar på opslag, ikke uopfordrede ansøgninger. Kommuner og regioner får stadig ansøgninger.
+- Statslige arbejdsgivere (styrelser, ministerier, Forsvaret, politiet, universiteter) må kun ansætte via stillingsopslag, så de får kun svar på opslag, ikke uopfordrede ansøgninger. Det samme gælder kommuner og regioner, som alle har svaret, at de kun ansætter via opslag.
 - Langsom afsendelse (1–4 min mellem mails, dagligt loft), og den **stopper ved første fejl**, så Gmail ikke låser kontoen.
 - Robots.txt respekteres, og crawleren henter maks. 6 sider pr. hjemmeside med pauser.
 

@@ -746,6 +746,17 @@ public class InboxTextTests
     }
 
     [Fact]
+    public void A_delay_notice_is_not_a_bounce_but_the_final_failure_is()
+    {
+        Assert.True(InboxChecker.IsDelayNotice("Delivery Status Notification (Delay)",
+            "** Delivery incomplete ** There was a temporary problem delivering your message to info@tt.dk. Gmail will retry for 45 more hours."));
+        Assert.True(InboxChecker.IsDelayNotice("Warning: message 1abc delayed 24 hours", "This message has not yet been delivered."));
+        Assert.False(InboxChecker.IsDelayNotice("Delivery Status Notification (Failure)",
+            "** Message not delivered ** There was a problem delivering your message to info@tt.dk. [tt.dk 93.191.156.193: timed out]"));
+        Assert.False(InboxChecker.IsDelayNotice("Mail delivery failed: returning message to sender", "550 5.1.1 User unknown"));
+    }
+
+    [Fact]
     public void Auto_reply_headers_count_but_auto_submitted_no_does_not()
     {
         Assert.True(InboxChecker.IsAutoReply(Mail("Re: x", ("Auto-Submitted", "auto-replied")), "Hej"));

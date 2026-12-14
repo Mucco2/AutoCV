@@ -97,6 +97,8 @@ public sealed partial class InboxChecker(MailOptions opts)
             // 1) Bounce?
             if (from.StartsWith("mailer-daemon@") || from.StartsWith("postmaster@") || msg.Subject?.Contains("Delivery Status Notification", StringComparison.OrdinalIgnoreCase) == true)
             {
+                // "Delivery incomplete … Gmail will retry": mailen er ikke afvist endnu. Den endelige besked afgør det.
+                if (IsDelayNotice(msg.Subject, text)) continue;
                 var app = MatchByHeaders(msg, byMessageId) ?? sent.FirstOrDefault(a => text.Contains(a.ToEmail, StringComparison.OrdinalIgnoreCase));
                 if (app is not null && app.Company.Status != CompanyStatus.Bounced)
                 {
@@ -192,6 +194,18 @@ public sealed partial class InboxChecker(MailOptions opts)
         var start = Text.Squash(replyText);
         return AutoReplyBodyRx().IsMatch(start.Length > 300 ? start[..300] : start);
     }
+
+    /// <summary>
+    /// true for en forsinkelsesbesked ("Delivery Status Notification (Delay)", "** Delivery incomplete **").
+    /// Serveren prøver stadig at levere, så firmaet må ikke markeres som bounced. Kommer der en endelig fejl, fanges den da.
+    /// </summary>
+    public static bool IsDelayNotice(string? subject, string text) =>
+        DelaySubjectRx().IsMatch(subject ?? "") || DelayBodyRx().IsMatch(text);
+
+    [GeneratedRegex(@"\(Delay\)|\bdelayed\b|forsinket", RegexOptions.IgnoreCase)]
+    private static partial Regex DelaySubjectRx();
+    [GeneratedRegex(@"Delivery incomplete|will retry for|still being retried|will continue to try", RegexOptions.IgnoreCase)]
+    private static partial Regex DelayBodyRx();
 
     /// <summary>
     /// true når mailen kun består af den citerede/videresendte ansøgning, uden et ord fra afsenderen selv.
